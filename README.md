@@ -14,7 +14,7 @@
 
 ## 1. Apresentação e Justificativa Científica
 
-A elaboração de manuscritos técnico-científicos no Brasil — compreendendo Trabalhos de Conclusão de Curso (TCC), dissertações de mestrado, teses de doutorado e artigos para periódicos — exige estrita consonância com o arcabouço normativo estabelecido pela **Associação Brasileira de Normas Técnicas (ABNT)** e pelas diretrizes de representação tabular do **Instituto Brasileiro de Geografia e Estatística (IBGE)**.
+A elaboração de manuscritos técnico-científicos no Brasil — compreendendo Trabalhos de Conclusão de Curso (TCC), dissertações de mestrado, teses de doutorado, artigos para periódicos e trabalhos acadêmicos de disciplina — exige estrita consonância com o arcabouço normativo estabelecido pela **Associação Brasileira de Normas Técnicas (ABNT)** e pelas diretrizes de representação tabular do **Instituto Brasileiro de Geografia e Estatística (IBGE)**.
 
 Apesar da ampla disseminação de Grandes Modelos de Linguagem (LLMs) como assistentes na pesquisa acadêmica, observa-se uma taxa reincidente de desvios normativos e alucinações estruturais, tais como:
 
@@ -33,7 +33,7 @@ O servidor foi arquitetado sob auditoria estrita das seguintes normas vigentes:
 
 | Norma / Documento | Ano / Edição | Escopo no Servidor MCP |
 | :--- | :--- | :--- |
-| **ABNT NBR 14724** | 2011 (Em vigor) | Estrutura completa de trabalhos acadêmicos (elementos pré-textuais, textuais e pós-textuais), tipografia, paginação (3-3-2-2), ilustrações e equações/fórmulas numeradas. |
+| **ABNT NBR 14724** | 2011 (Em vigor) | Estrutura completa de trabalhos acadêmicos (`ABNT_14724`) e perfil enxuto para trabalhos de disciplina/relatórios (`ABNT_14724_ENXUTO` / `NBR14724-R05`), tipografia, paginação (3-3-2-2), ilustrações e equações/fórmulas numeradas. |
 | **ABNT NBR 6022** | 2018 | Estrutura de artigos científicos em publicações periódicas (dispensa capa, folha de rosto e sumário; exige elementos textuais contínuos). |
 | **ABNT NBR 10520** | **2023** (Edição Vigente) | Sistema autor-data em caixa mista `(Silva, 2023)`, citações diretas curtas (<=3 linhas) e longas (recuo de 4 cm, corpo 10, entrelinhas simples). |
 | **ABNT NBR 6023** | 2018 (Errata 2020) | Referências bibliográficas alinhadas à esquerda, destaque gráfico exclusivo no título principal e abreviatura padronizada de meses (`maio` sem ponto). |
@@ -61,7 +61,7 @@ abnt-mcp/
 ```
 
 ### Pilar 1: Analisar & Diagnosticar
-- **Validação Estrutural (NBR 14724 e NBR 6022):** Valida a hierarquia documental para monografias (NBR 14724) e artigos científicos periódicos (NBR 6022), emitindo diagnósticos rastreáveis por IDs canônicos (`NBR14724-R01`, `NBR14724-R02`, `NBR6022-R01`, `NBR6024-R01`). Analisa fontes `.tex`, `.md`, `.typ` e arquivos compilados `.pdf`.
+- **Validação Estrutural (NBR 14724, NBR 14724 Enxuto e NBR 6022):** Valida a hierarquia documental para monografias completas (`ABNT_14724`), trabalhos acadêmicos enxutos de disciplina e relatórios (`ABNT_14724_ENXUTO` — exigindo apenas Capa, Folha de Rosto, Sumário, Introdução, Desenvolvimento, Conclusão e Referências) e artigos científicos periódicos (`ABNT_6022`), emitindo diagnósticos rastreáveis por IDs canônicos (`NBR14724-R01`, `NBR14724-R02`, `NBR14724-R05`, `NBR6022-R01`, `NBR6024-R01`). Analisa fontes `.tex`, `.md`, `.typ` e arquivos compilados `.pdf`.
 - **Auditoria Cruzada Citações vs. Referências:** Identifica chaves órfãs no texto e entradas inertes no arquivo `.bib`, compatível com chamadas LaTeX (`\cite`, `\citeonline`, `\apud`, `\citep`), Markdown (`[@ref]`, `@ref`) e Typst (`@ref`).
 - **Análise de Impessoalidade e Rigor:** Detecta pronomes de primeira pessoa, adjetivação hiperbólica, coloquialismos e parágrafos sem fundamentação.
 
@@ -79,6 +79,7 @@ abnt-mcp/
 
 ### Pilar 4 & Motor SDD: Mentoria, Banca Examinadora e Especificação Científica
 - **Escrita Acadêmica Orientada a Especificação (`abnt.spec.json` & `SPEC.md`):** Formaliza em 3 camadas o Perfil Normativo, a Matriz Científica (`OBJ-01`, `OBJ-02`...) e os Capítulos Planejados, auditando automaticamente se cada objetivo específico prometido na Introdução foi desenvolvido no texto e respondido na Conclusão.
+- **Suporte a Trabalhos Acadêmicos Enxutos (`document_type="trabalho"`):** Permite inicializar specs e gerar esqueletos em Typst, LaTeX e Markdown sob o perfil `ABNT_14724_ENXUTO` (`NBR14724-R05`), dispensando Resumo, Abstract, Folha de Aprovação, listas pré-textuais opcionais e a matriz obrigatória de objetivos específicos (`OBJ-XX`).
 - **Recuperação de Literatura Primária:** Consulta em tempo real às APIs abertas do **Crossref** e da rede **SciELO**, obtendo metadados completos (DOI, resumo, periódico e autores).
 - **Consistência de BibTeX por DOI:** Obtenção automática de metadados oficiais diretamente de `doi.org` com deduplicação nativa.
 - **Simulador de Banca Avaliadora:** Avaliação determinística do alinhamento entre os objetivos específicos da `abnt.spec.json` e os achados das Considerações Finais, formulando arguições personalizadas para objetivos pendentes.
@@ -93,11 +94,11 @@ O servidor expõe formalmente 19 ferramentas, 3 prompts orientados e 8 recursos 
 
 | Identificador | Parâmetros de Entrada | Descrição Formal |
 | :--- | :--- | :--- |
-| `scaffold_academic_project` | `project_path: str`, `title: str`, `author: str`, `document_type: str = "tcc"`, `format: "typst"\|"latex"\|"markdown" = "typst"`, `sample_pdf_path: str?`, `logo_path: str?`, ... | Inicializa a árvore do projeto com injeção dinâmica dos 9 elementos pré-textuais e listas reativas, aprendendo o perfil e brasão/logotipo de um PDF modelo. |
-| `init_research_spec` | `project_path: str`, `title: str`, `research_problem: str`, `general_objective: str`, `specific_objectives: list`, `methodology_summary: str`, `sample_pdf_path: str?`, `logo_path: str?`, ... | Inicializa o manifesto científico SDD (`abnt.spec.json` e `SPEC.md`) em 3 camadas no projeto. |
+| `scaffold_academic_project` | `project_path: str`, `title: str`, `author: str`, `document_type: "tcc"\|"dissertacao"\|"tese"\|"artigo"\|"trabalho" = "tcc"`, `format: "typst"\|"latex"\|"markdown" = "typst"`, `sample_pdf_path: str?`, `logo_path: str?`, ... | Inicializa a árvore do projeto com injeção dinâmica dos 9 elementos pré-textuais e listas reativas (ou estrutura enxuta para `"trabalho"`), aprendendo o perfil e brasão/logotipo de um PDF modelo. |
+| `init_research_spec` | `project_path: str`, `title: str`, `research_problem: str = ""`, `general_objective: str = ""`, `specific_objectives: list?`, `methodology_summary: str = ""`, `document_type: "tcc"\|"dissertacao"\|"tese"\|"artigo"\|"trabalho" = "tcc"`, `sample_pdf_path: str?`, `logo_path: str?`, ... | Inicializa o manifesto científico SDD (`abnt.spec.json` e `SPEC.md`) em 3 camadas no projeto (objetivos específicos opcionais para `"trabalho"`). |
 | `audit_research_spec` | `project_path: str`, `spec_path: str?` | Audita o manuscrito contra `abnt.spec.json`, validando objetivos (`OBJ-XX`), regras da instituição, ilustrações/tabelas, prontidão (`submission_readiness`) e salvando relatórios em `.abnt-mcp/`. |
 | `simulate_banca` | `project_path: str` | Simula arguição de banca examinadora com notas por eixo e cobrança direta de objetivos específicos pendentes. |
-| `check_structure` | `project_path: str`, `standard: str = "ABNT_14724"` | Analisa a conformidade dos elementos pré, textuais e pós-textuais (NBR 14724 e NBR 6022) de fontes ou PDFs. |
+| `check_structure` | `project_path: str`, `standard: "ABNT_14724"\|"ABNT_6022"\|"ABNT_14724_ENXUTO" = "ABNT_14724"` | Analisa a conformidade dos elementos pré, textuais e pós-textuais (NBR 14724 completa, perfil enxuto e NBR 6022) de fontes ou PDFs. |
 | `audit_illustrations_and_tables` | `project_path: str` | Audita figuras, tabelas e quadros (chamada prévia obrigatória, `Fonte:`, caminhos de imagem, sequência e distinção `Tabela` vs `Quadro` IBGE). |
 | `validate_citations` | `project_path: str`, `bib_path: str?` | Auditoria cruzada entre texto e referências, apontando citações órfãs e violações de caixa alta. |
 | `analyze_tone` | `text: str` | Mensura o índice de rigor científico (0-100), sinalizando primeira pessoa e coloquialismos. |
@@ -289,3 +290,15 @@ Antes de propor alterações ou submeter um *Pull Request*, consulte obrigatoria
 - **[CONTRIBUTING.md](CONTRIBUTING.md):** Protocolo técnico-científico de colaboração, convenção de *branches*, *commits* semânticos e matriz de rastreabilidade.
 - **[AGENTS.md](AGENTS.md) & [CLAUDE.md](CLAUDE.md):** Diretrizes mandatórias de sincronização de especificações (`specs/`) para agentes de Inteligência Artificial.
 - **[`specs/`](specs/):** Catálogo normativo canônico (`01-normative-catalog.spec.md`), especificação do manifesto científico (`02-research-spec-schema.spec.md`) e contratos de ferramentas MCP (`03-mcp-tools-contract.spec.md`).
+
+---
+
+## 10. Contribuidores
+
+Agradecemos a todas as pessoas que contribuem para a evolução do **ABNT Copilot MCP**. Todo colaborador que tiver um *Pull Request* aprovado e mesclado à *branch* `main` passa a figurar automaticamente no painel abaixo:
+
+<a href="https://github.com/PedroSmaxY/abnt-mcp/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=PedroSmaxY/abnt-mcp" alt="Contribuidores do abnt-mcp" />
+</a>
+
+Quer contribuir? Siga o guia em [CONTRIBUTING.md](CONTRIBUTING.md) e abra um [Pull Request](https://github.com/PedroSmaxY/abnt-mcp/pulls).
