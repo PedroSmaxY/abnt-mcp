@@ -460,14 +460,20 @@ def scaffold_academic_project(
 def audit_research_spec(
     project_path: str,
     spec_path: str | None = None,
+    save_report: bool = False,
 ) -> dict[str, Any]:
     """
     Audita o manuscrito acadêmico contra o manifesto 'abnt.spec.json' (Spec-Driven Academic Writing):
     - Verifica se cada objetivo específico (OBJ-01, OBJ-02...) foi discutido no texto e respondido na Conclusão.
     - Confere a presença dos capítulos planejados e a meta mínima de referências no .bib.
     - Reporta violações com IDs canônicos de regra (NBR14724-R01, NBR6022-R01, NBR10520-R01, NBR6024-R01).
+    - Por padrão (`save_report=False`), grava relatórios em diretório temporário do SO para não sujar o git status do projeto.
     """
-    result = audit_project_against_spec(project_path=project_path, spec_path=spec_path)
+    result = audit_project_against_spec(
+        project_path=project_path,
+        spec_path=spec_path,
+        save_report=save_report,
+    )
     return result.model_dump()
 
 

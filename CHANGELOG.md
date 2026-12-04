@@ -16,6 +16,17 @@ O formato baseia-se em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0
   - Dispensada a obrigatoriedade de Resumo, Abstract, Folha de Aprovação, listas pré-textuais opcionais e matriz de objetivos específicos (`OBJ-XX`) para documentos do tipo `"trabalho"`, preservando integralmente o rigor existente para `tcc`, `dissertacao`, `tese` e `artigo`.
   - Adicionados templates enxutos em Typst, LaTeX e Markdown no `scaffold_academic_project` e suíte de testes dedicada em `tests/test_trabalho_enxuto.py`.
 
+### Corrigido
+- **Auditoria em Produção de Projetos Typst (`specs/03-mcp-tools-contract.spec.md`, `config.py`, `pillars/diagnostics.py`, `pillars/spec.py`, `server.py`):**
+  - `audit_illustrations_and_tables`: implementado parser de blocos `#figure(...)` em Typst (extraindo `image(...)`, `table(...)`, `kind`, `supplement`, `caption`, `Fonte:` adjacente, chamada textual ou `@label` e numeração sequencial), eliminando falsos verdes silenciosos.
+  - `check_structure` & `_collect_manuscript_text`: filtragem seletiva de arquivos do manuscrito (seguindo `main.typ` + `#include`/`#import` em projetos Typst e ignorando `README.md`, `AGENTS.md`, `docs/` e meta-documentação) e restrição da regra `NBR6024-R01` a cabeçalhos reais de seção (`#`, `=`, `\section`), evitando falsos positivos em listas numeradas.
+  - `analyze_tone` & `audit_research_spec`: exclusão de seções pré-textuais pessoais (`Dedicatória`, `Agradecimentos`, `Epígrafe`) da checagem de 1ª pessoa, desambiguação contextual do substantivo `"estudo"`, cálculo de linha real para `ungrounded_paragraph` e análise por arquivo com preenchimento de `file` e `line` em todos os diagnósticos de tom.
+  - `audit_research_spec`: adicionado parâmetro opcional `save_report: bool = False` (padrão `False` grava em diretório temporário do SO para não gerar arquivos *untracked* em `.abnt-mcp/` no repositório do usuário).
+
+### Atualizado
+- **Dependências do Projeto (`pyproject.toml`, `uv.lock`, `README.md`):**
+  - Atualizadas todas as dependências via `uv lock --upgrade`: `fastmcp` (`4.2.7` / `4.1.8` em Python 3.10), `pypdf` (`7.2.0`), `typst` (`0.15.2`), `pydantic` (`2.14.4`), `pytest` (`9.2.0`) e `pytest-asyncio` (`1.5.0`).
+
 ---
 
 ## [0.4.0] - 2026-10-26

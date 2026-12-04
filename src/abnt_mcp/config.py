@@ -206,11 +206,35 @@ RE_UPPERCASE_CITATION = re.compile(
     r"\(([A-ZÁÉÍÓÚÂÊÔÃÕÇ]{2,}(?:\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ]{2,})*(?:;\s*[A-ZÁÉÍÓÚÂÊÔÃÕÇ]{2,}(?:\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ]{2,})*)*),\s*(\d{4}[^\)]*)\)"
 )
 
+# Arquivos de meta-documentação e diretórios ignorados na coleta de manuscritos
+IGNORED_META_DOCS: set[str] = {
+    "README.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "CONTRIBUTING.md",
+    "SPEC.md",
+    "CHANGELOG.md",
+    "LICENSE.md",
+}
+
+IGNORED_PROJECT_DIRS: set[str] = {
+    ".git",
+    ".github",
+    ".abnt-mcp",
+    ".venv",
+    "build",
+    "dist",
+    "node_modules",
+    "docs",
+}
+
 # Regex para ponto final indevido no indicativo numérico de seções (NBR 6024:2012)
-# Incorreto: "1.1. Introdução" ou "# 1.1. Introdução"
-# Correto: "1.1 Introdução" ou "# 1.1 Introdução"
+# Exige marcador explícito de seção (#, = ou \section) para não confundir com listas numeradas ("1. Item...")
+# Incorreto: "# 1.1. Introdução" | "= 1.1. Introdução" | "\section{1.1. Introdução}"
+# Correto: "# 1.1 Introdução" | "= 1.1 Introdução" | "\section{1.1 Introdução}"
 RE_INVALID_SECTION_DOT = re.compile(
-    r"^[ \t]*(?:#+\s*)?(\d+(?:\.\d+)*)\.\s+([A-ZÁÉÍÓÚÂÊÔÃÕÇ].*)$", re.MULTILINE
+    r"^[ \t]*(?:(?:#+|=+)\s+|\\(?:sub)*section\*?\{)(\d+(?:\.\d+)*)\.\s+([A-ZÁÉÍÓÚÂÊÔÃÕÇ][^\n\}]*)",
+    re.MULTILINE,
 )
 
 # Regex para maio com ponto (incorreto pela NBR 6023)
