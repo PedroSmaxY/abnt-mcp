@@ -19,8 +19,8 @@ O schema é validado pelo modelo Pydantic `ResearchSpec` em `src/abnt_mcp/models
 
 ### Camada 1: Perfil Normativo e Institucional (`NormativeProfile`)
 Define sob qual regime normativo e padrão institucional (aprendido via PDF de exemplo da faculdade ou configurado manualmente) o projeto deve ser validado:
-- `document_type`: `"tcc"` | `"dissertacao"` | `"tese"` | `"artigo"` (padrão: `"tcc"`).
-- `standard`: `"ABNT_14724"` (monografias completas) | `"ABNT_6022"` (artigos científicos periódicos).
+- `document_type`: `"tcc"` | `"dissertacao"` | `"tese"` | `"artigo"` | `"trabalho"` (padrão: `"tcc"`). O tipo `"trabalho"` representa trabalhos acadêmicos de disciplina, relatórios e documentações enxutas.
+- `standard`: `"ABNT_14724"` (monografias completas) | `"ABNT_6022"` (artigos científicos periódicos) | `"ABNT_14724_ENXUTO"` (trabalhos acadêmicos enxutos: apenas Capa, Folha de Rosto, Sumário, Introdução, Desenvolvimento, Conclusão e Referências).
 - `institution`: Nome da universidade, faculdade ou periódico (opcional).
 - `course`: Curso de graduação ou programa de pós-graduação (opcional).
 - `department`: Centro, instituto, faculdade ou departamento (opcional).
@@ -34,11 +34,11 @@ Define sob qual regime normativo e padrão institucional (aprendido via PDF de e
 - `conclusion_label`: Rótulo adotado pela instituição para a seção final (`"Conclusão"` ou `"Considerações Finais"`).
 - `inferred_from_pdf`: Indica se os padrões institucionais foram extraídos automaticamente de um PDF modelo (`bool`, padrão: `false`).
 - `emphasis_style`: `"bold"` | `"italic"` para títulos nas referências (NBR 6023:2018).
-- `min_references`: Quantidade mínima de obras exigidas no arquivo `.bib` (padrão: `15` para TCC, `5` para artigos).
+- `min_references`: Quantidade mínima de obras exigidas no arquivo `.bib` (padrão: `15` para TCC, `5` para artigos, `3` para trabalhos acadêmicos enxutos).
 - `min_scientific_tone_score`: Índice mínimo de rigor científico e impessoalidade exigido (`0` a `100`, padrão: `80`).
 
 ### Camada 2: Matriz Científica Rastreável (`SpecificObjective`)
-Garante a rastreabilidade ponta a ponta entre **Problema de Pesquisa -> Objetivo Geral -> Objetivos Específicos -> Desenvolvimento -> Conclusão**:
+Garante a rastreabilidade ponta a ponta entre **Problema de Pesquisa -> Objetivo Geral -> Objetivos Específicos -> Desenvolvimento -> Conclusão** (obrigatória para `tcc`, `dissertacao`, `tese` e `artigo`; **opcional** quando `document_type == "trabalho"`):
 - `research_problem`: Pergunta científica norteadora do trabalho.
 - `general_objective`: Objetivo geral do manuscrito.
 - `methodology_summary`: Síntese da abordagem metodológica, instrumentos e procedimentos.

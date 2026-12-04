@@ -68,6 +68,23 @@ MANDATORY_ELEMENTS_6022: dict[str, list[str]] = {
     ],
 }
 
+# Elementos obrigatórios para Trabalhos Acadêmicos Enxutos (NBR 14724 simplificado)
+MANDATORY_ELEMENTS_TRABALHO: dict[str, list[str]] = {
+    "pre_textual": [
+        "capa",
+        "folha de rosto",
+        "sumario",
+    ],
+    "textual": [
+        "introducao",
+        "desenvolvimento",
+        "conclusao",
+    ],
+    "post_textual": [
+        "referencias",
+    ],
+}
+
 OPTIONAL_ELEMENTS: list[str] = [
     "lombada",
     "ficha catalografica",
@@ -90,7 +107,7 @@ OPTIONAL_ELEMENTS: list[str] = [
 # Padrões regex para detecção flexível nos fontes (.tex, .md, .typ) e no texto final extraído de PDF
 ELEMENT_PATTERNS: dict[str, re.Pattern] = {
     "capa": re.compile(r"(\\begin\{capa\}|\\imprimircapa|#imprimircapa|#page\(|title:|#set document\(title:|\buniversidade\b|\bfaculdade\b|\binstituto federal\b|\bcentro universit[áa]rio\b)", re.IGNORECASE),
-    "folha de rosto": re.compile(r"(\\imprimirfolhaderosto|folha\s*de\s*rosto|titlepage|trabalho\s*de\s*conclus[ãa]o|disserta[çc][ãa]o|tese\s*apresentad|orientador:)", re.IGNORECASE),
+    "folha de rosto": re.compile(r"(\\imprimirfolhaderosto|folha\s*de\s*rosto|titlepage|trabalho\s*de\s*conclus[ãa]o|trabalho\s*acad[êe]mic|apresentado\s*[àa]\s*disciplina|disserta[çc][ãa]o|tese\s*apresentad|orientador:|professor(?:\(a\))?:)", re.IGNORECASE),
     "ficha catalografica": re.compile(r"(\\begin\{fichacatalografica\}|ficha\s*catalogr[áa]fica|dados\s*internacionais\s*de\s*cataloga[çc][ãa]o)", re.IGNORECASE),
     "folha de aprovacao": re.compile(r"(folha\s*de\s*aprova[çc][ãa]o|banca\s*examinadora|termo\s*de\s*aprova[çc][ãa]o)", re.IGNORECASE),
     "dedicatoria": re.compile(r"(\\begin\{dedicatoria\}|#dedicatoria|\bdedicat[óo]ria\b)", re.IGNORECASE),
@@ -104,7 +121,7 @@ ELEMENT_PATTERNS: dict[str, re.Pattern] = {
     "lista de abreviaturas": re.compile(r"(\\listofsiglas|lista\s*de\s*(?:abreviaturas|siglas))", re.IGNORECASE),
     "sumario": re.compile(r"(\\tableofcontents|#outline\(|\b#?sum[áa]rio\b)", re.IGNORECASE),
     "introducao": re.compile(r"(\\chapter\{.*introdu[çc][ãa]o.*\}|#chapter\[.*introdu[çc][ãa]o.*\]|#heading\(.*introdu[çc][ãa]o.*\)|#+\s*1?\s*introdu[çc][ãa]o|^=\s*1?\s*introdu[çc][ãa]o|\b1\s+introdu[çc][ãa]o\b)", re.IGNORECASE | re.MULTILINE),
-    "desenvolvimento": re.compile(r"(\\chapter\{|#chapter\[|#heading|#+\s*[2-9]|^=\s*(?:[2-9]|fundamenta[çc][ãa]o|metodologia|resultados)|\b[2-9]\s+[A-ZÁÉÍÓÚ])", re.IGNORECASE | re.MULTILINE),
+    "desenvolvimento": re.compile(r"(\\chapter\{|#chapter\[|#heading|#+\s*(?:[2-9]|desenvolvimento)|^=\s*(?:[2-9]|desenvolvimento|fundamenta[çc][ãa]o|metodologia|resultados)|\b[2-9]\s+[A-ZÁÉÍÓÚ])", re.IGNORECASE | re.MULTILINE),
     "conclusao": re.compile(r"(conclus[ãa]o|considera[çc][õo]es\s*finais)", re.IGNORECASE),
     "referencias": re.compile(r"(\\bibliography|\\printbibliography|#bibliography|\b#?refer[êe]ncias\b)", re.IGNORECASE),
     "apendices": re.compile(r"(\\apendices|#apendice|\bap[êe]ndice\b)", re.IGNORECASE),
@@ -133,14 +150,25 @@ def check_project_structure(project_path: str | Path, standard: str = "ABNT_1472
             import json
             spec_raw = json.loads(spec_file.read_text(encoding="utf-8"))
             spec_std = spec_raw.get("profile", {}).get("standard", "")
-            if spec_std in {"ABNT_14724", "ABNT_6022"}:
+            if spec_std in {"ABNT_14724", "ABNT_6022", "ABNT_14724_ENXUTO"}:
                 effective_standard = spec_std
         except Exception:
             pass
 
     is_article_6022 = "6022" in effective_standard
-    active_mandatory = MANDATORY_ELEMENTS_6022 if is_article_6022 else MANDATORY_ELEMENTS
-    structure_rule_id = "NBR6022-R01" if is_article_6022 else "NBR14724-R01"
+    is_compact_work = (
+        not is_article_6022
+        and ("ENXUTO" in effective_standard or "TRABALHO" in effective_standard)
+    )
+    if is_article_6022:
+        active_mandatory = MANDATORY_ELEMENTS_6022
+        structure_rule_id = "NBR6022-R01"
+    elif is_compact_work:
+        active_mandatory = MANDATORY_ELEMENTS_TRABALHO
+        structure_rule_id = "NBR14724-R05"
+    else:
+        active_mandatory = MANDATORY_ELEMENTS
+        structure_rule_id = "NBR14724-R01"
 
     # Coleta todo o texto do projeto
     all_content: list[str] = []
@@ -289,7 +317,7 @@ def check_project_structure(project_path: str | Path, standard: str = "ABNT_1472
         recommendations.append(
             "Remova os pontos ao final dos números de seções (use '1.1 Seção' em vez de '1.1. Seção')."
         )
-    if not is_article_6022 and "folha de aprovacao" not in elements_found:
+    if not is_article_6022 and not is_compact_work and "folha de aprovacao" not in elements_found:
         recommendations.append(
             "Lembre-se de adicionar a Folha de Aprovação na versão final para a banca examinadora."
         )
@@ -300,11 +328,21 @@ def check_project_structure(project_path: str | Path, standard: str = "ABNT_1472
 
     is_valid = len(missing_mandatory) == 0 and final_score >= 80 and not has_critical_pagination_error
 
+    if is_article_6022:
+        resolved_std_label = "NBR 6022:2018"
+        resolved_doc_label = "Artigo Científico Periódico (ABNT NBR 6022)"
+    elif is_compact_work:
+        resolved_std_label = "NBR 14724:2011 (Enxuto)"
+        resolved_doc_label = "Trabalho Acadêmico Enxuto (ABNT NBR 14724)"
+    else:
+        resolved_std_label = "NBR 14724:2011"
+        resolved_doc_label = "TCC / Dissertação / Tese ABNT"
+
     return StructureCheckResult(
-        standard="NBR 6022:2018" if is_article_6022 else "NBR 14724:2011",
+        standard=resolved_std_label,
         is_valid=is_valid,
         compliance_score=final_score,
-        document_type="Artigo Científico Periódico (ABNT NBR 6022)" if is_article_6022 else "TCC / Dissertação / Tese ABNT",
+        document_type=resolved_doc_label,
         missing_mandatory=missing_mandatory,
         optional_elements_present=optional_present,
         elements_found=sorted(list(elements_found)),

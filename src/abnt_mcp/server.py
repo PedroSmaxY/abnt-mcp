@@ -108,10 +108,11 @@ def check_structure(
     standard: str = "ABNT_14724",
 ) -> dict[str, Any]:
     """
-    Valida a conformidade da estrutura acadêmica conforme a ABNT NBR 14724:2011:
-    - Verifica elementos pré-textuais obrigatórios (capa, folha de rosto, resumo, abstract, sumário).
+    Valida a conformidade da estrutura acadêmica conforme a ABNT NBR 14724:2011, NBR 6022:2018 ou perfil enxuto:
+    - 'ABNT_14724': exige capa, folha de rosto, resumo, abstract, sumário, elementos textuais e referências.
+    - 'ABNT_6022': para artigos científicos (resumo, abstract, elementos textuais e referências).
+    - 'ABNT_14724_ENXUTO': para trabalhos acadêmicos menores (capa, folha de rosto, sumário, introdução, desenvolvimento, conclusão e referências).
     - Não penaliza a ausência de listas opcionais (figuras, tabelas, siglas).
-    - Verifica elementos textuais e pós-textuais (referências).
     - Diagnostica violações de numeração progressiva de seções da NBR 6024 (ex: ponto indevido no final).
     """
     result = check_project_structure(project_path=project_path, standard=standard)
@@ -367,11 +368,11 @@ def format_equation(
 def init_research_spec(
     project_path: str,
     title: str,
-    research_problem: str,
-    general_objective: str,
-    specific_objectives: list[dict[str, Any]],
-    methodology_summary: str,
-    document_type: Literal["tcc", "dissertacao", "tese", "artigo"] = "tcc",
+    research_problem: str = "",
+    general_objective: str = "",
+    specific_objectives: list[dict[str, Any]] | None = None,
+    methodology_summary: str = "",
+    document_type: Literal["tcc", "dissertacao", "tese", "artigo", "trabalho"] = "tcc",
     author: str | None = None,
     institution: str | None = None,
     course: str | None = None,
@@ -413,7 +414,7 @@ def scaffold_academic_project(
     project_path: str,
     title: str,
     author: str,
-    document_type: Literal["tcc", "dissertacao", "tese", "artigo"] = "tcc",
+    document_type: Literal["tcc", "dissertacao", "tese", "artigo", "trabalho"] = "tcc",
     format: Literal["typst", "latex", "markdown"] = "typst",
     institution: str | None = None,
     course: str | None = None,
