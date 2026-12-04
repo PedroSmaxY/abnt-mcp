@@ -218,3 +218,39 @@ def test_audit_research_spec_save_report_default_false(tmp_path: Path) -> None:
     assert (proj / ".abnt-mcp" / "last-audit.json").is_file()
     assert (proj / ".abnt-mcp" / "relatorio-conformidade.md").is_file()
     assert str(proj / ".abnt-mcp") in audit_saved["saved_report_paths"]["json"]
+
+
+def test_tone_polishing_titration_pretextual_proper_nouns_and_calibration(tmp_path: Path) -> None:
+    """Cobre Me., Dedicatória sem heading, Meu Dinheiro, nós STMTTRN, Figura/capítulo e tone_score >= 80."""
+    proj = _create_typst_tcc_fixture(tmp_path)
+
+    # 1. Titulação Me., Dedicatória sem título antes de = Agradecimentos, Meu Dinheiro e nós STMTTRN
+    sample = (
+        "// FOLHA DE APROVAÇÃO\n"
+        "Prof. Lázaro Pereira de Oliveira, Me.\n"
+        "Prof. Thiago Alberto Ramos Gabriel, Me.\n\n"
+        "// DEDICATÓRIA\n"
+        "Dedico este trabalho aos nossos pais e à minha família.\n\n"
+        "= Agradecimentos\n"
+        "Agradeço à minha orientadora.\n\n"
+        "= 1 Introdução\n"
+        "O aplicativo Meu Dinheiro apresenta recursos semelhantes aos avaliados.\n"
+        "O parser percorre a árvore extraindo nós STMTTRN do arquivo OFX.\n\n"
+        "Neste capítulo detalham-se as etapas metodológicas empregadas na construção do protótipo experimental, "
+        "organizando os módulos responsáveis pela coleta de dados, processamento sintático, validação estrutural "
+        "e geração automática de relatórios técnicos destinados à auditoria acadêmica contínua sem necessidade "
+        "de intervenção manual repetitiva durante o desenvolvimento da monografia.\n\n"
+        "Observa-se na Figura 3 que o tempo médio de resposta permaneceu estável em 120 ms ao longo de toda a "
+        "execução dos cenários de carga avaliados, demonstrando escalabilidade consistente entre os diferentes "
+        "módulos do sistema e confirmando a viabilidade operacional da solução proposta para uso cotidiano "
+        "em projetos reais.\n"
+    )
+    tone = analyze_tone(sample)
+    assert [i for i in tone["issues"] if i["category"] == "first_person"] == []
+    assert [i for i in tone["issues"] if i["category"] == "ungrounded_paragraph"] == []
+    assert tone["score"] >= 80
+
+    # 2. Verifica também no projeto completo via audit_research_spec
+    audit = audit_research_spec(str(proj))
+    assert audit["tone_score"] >= 80
+

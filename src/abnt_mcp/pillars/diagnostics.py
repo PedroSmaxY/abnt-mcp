@@ -570,33 +570,109 @@ _ESTUDO_NOMINAL_DETERMINERS: set[str] = {
 
 _PERSONAL_SECTION_KEYWORDS = ("dedicatoria", "agradecimentos", "epigrafe")
 
+_PRETEXTUAL_SECTION_KEYWORDS = (
+    "capa",
+    "folha de rosto",
+    "folha de aprovacao",
+    "dedicatoria",
+    "agradecimentos",
+    "epigrafe",
+    "lista de ilustracoes",
+    "lista de figuras",
+    "lista de tabelas",
+    "lista de quadros",
+    "lista de abreviaturas",
+    "lista de simbolos",
+    "sumario",
+)
+
+_TEXTUAL_SECTION_KEYWORDS = (
+    "resumo",
+    "abstract",
+    "introducao",
+    "desenvolvimento",
+    "metodologia",
+    "fundamentacao",
+    "resultados",
+    "conclusao",
+    "consideracoes finais",
+)
+
+_POSSESSIVE_PRONOUNS = {"meu", "minha", "meus", "minhas", "nosso", "nossa", "nossos", "nossas"}
+
+_NOS_PRECEDING_WORDS = {
+    "os", "dos", "nos", "aos", "pelos", "seus", "estes", "esses", "aqueles",
+    "destes", "desses", "entre", "extraindo", "percorrendo", "visitando",
+    "conectando", "ligando", "removendo", "inserindo", "agrupando", "filtrando",
+    "processando", "analisando", "lendo", "múltiplos", "vários", "diversos",
+    "alguns", "todos",
+}
+
+_NOS_FOLLOWING_TECH_WORDS = {
+    "filhos", "pais", "folhas", "raiz", "raízes", "internos", "terminais",
+    "adjacentes", "vizinhos", "xml", "dom", "ast", "json", "html",
+}
+
 
 def _strip_accents_lower(text: str) -> str:
     return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii").lower()
 
 
 def _classify_section_heading(line_clean: str) -> str | None:
-    """Retorna 'personal' para Dedicatória/Agradecimentos/Epígrafe, 'other' para outros cabeçalhos, ou None."""
+    """Retorna 'pretextual' para pré-textuais anteriores ao Resumo, 'textual' para Resumo/capítulos, ou None."""
+    norm = _strip_accents_lower(line_clean.lstrip("/% ").strip())
+
+    # Comentários explícitos de seção pré-textual (ex.: // DEDICATÓRIA, // FOLHA DE ROSTO)
+    if line_clean.startswith(("//", "%")):
+        if any(kw in norm for kw in _PRETEXTUAL_SECTION_KEYWORDS):
+            return "pretextual"
+        return None
+
+    # #outline() marca Sumário pré-textual
+    if re.match(r"^#outline\s*\(", line_clean):
+        return "pretextual"
+
+    # Ignora diretivas Typst (#set, #show, #figure, etc.) que não são títulos
+    if re.match(r"^#(?:set|show|import|include|figure|text|align|v|block|bibliography|pagebreak|counter|let)\b", line_clean):
+        return None
+
     is_heading = (
         line_clean.startswith(("=", "#"))
         or bool(re.match(r"\\(?:chapter|section|subsection)\*?\{", line_clean))
-        or _strip_accents_lower(line_clean.strip()) in _PERSONAL_SECTION_KEYWORDS
+        or norm in _PRETEXTUAL_SECTION_KEYWORDS
+        or norm in _TEXTUAL_SECTION_KEYWORDS
     )
     if not is_heading:
         return None
-    norm = _strip_accents_lower(line_clean)
-    if any(kw in norm for kw in _PERSONAL_SECTION_KEYWORDS):
-        return "personal"
-    # Ignora comentários Typst/LaTeX que começam com #set/#show/#import/#include/#figure/#text/#align/#v
-    if re.match(r"^#(?:set|show|import|include|figure|text|align|v|block|outline|bibliography|pagebreak|counter|let)\b", line_clean):
-        return None
-    return "other"
+
+    if any(kw in norm for kw in _TEXTUAL_SECTION_KEYWORDS) or re.match(r"^(?:=+|\#+)\s+\d+", line_clean) or re.match(r"\\chapter\{", line_clean):
+        return "textual"
+    if any(kw in norm for kw in _PRETEXTUAL_SECTION_KEYWORDS):
+        return "pretextual"
+    return "textual"
+
+
+def compute_tone_score(items: list[ToneIssue] | list[DiagnosticItem]) -> int:
+    """Calcula nota de rigor científico (10–100): violações de tom (-7) e ungrounded_paragraph (-3, teto -25)."""
+    ungrounded = 0
+    other = 0
+    for item in items:
+        if isinstance(item, ToneIssue):
+            is_ungrounded = item.category == "ungrounded_paragraph"
+        else:
+            is_ungrounded = item.rule_id == "HEURISTIC-TONE-UNGROUNDED_PARAGRAPH"
+        if is_ungrounded:
+            ungrounded += 1
+        else:
+            other += 1
+    penalty = (other * 7) + min(25, ungrounded * 3)
+    return max(10, 100 - penalty)
 
 
 def analyze_scientific_tone(text: str, file_path: str | None = None) -> ToneAnalysisResult:
     """
     Analisa o tom acadêmico e rigor científico:
-    - 1ª pessoa ("eu fiz", "nós achamos", "meu trabalho"), excluindo Dedicatória, Agradecimentos e Epígrafe
+    - 1ª pessoa ("eu fiz", "nós achamos", "meu trabalho"), excluindo pré-textuais anteriores a Resumo/Introdução
     - Juízos de valor sem fundamentação ("obviamente", "claramente")
     - Coloquialismos ("a gente", "pra caramba", "coisa")
     - Parágrafos longos sem fundamentação (com cálculo de linha real)
@@ -605,36 +681,66 @@ def analyze_scientific_tone(text: str, file_path: str | None = None) -> ToneAnal
     lines = text.splitlines()
     words = text.split()
     total_words = len(words)
-    in_personal_section = False
+    in_pretextual = False
+    pretextual_lines: set[int] = set()
 
     # 1. Checagem linha a linha por palavras e expressões
     for line_idx, line in enumerate(lines, start=1):
         line_clean = line.strip()
-        if not line_clean or line_clean.startswith("%") or line_clean.startswith("//"):
+        if not line_clean:
             continue
 
         heading_kind = _classify_section_heading(line_clean)
-        if heading_kind == "personal":
-            in_personal_section = True
+        if heading_kind == "pretextual":
+            in_pretextual = True
+            pretextual_lines.add(line_idx)
             continue
-        if heading_kind == "other":
-            in_personal_section = False
-            continue
-
-        if line_clean.startswith("#"):
+        if heading_kind == "textual":
+            in_pretextual = False
             continue
 
+        if in_pretextual:
+            pretextual_lines.add(line_idx)
+
+        if line_clean.startswith(("%", "//", "#")):
+            continue
+
+        raw_tokens = line_clean.split()
         line_tokens = [
             t.strip(".,;:?!'\"()[]{}").lower()
-            for t in line_clean.split()
+            for t in raw_tokens
         ]
 
-        # Pronomes e verbos em 1ª pessoa (suprimidos em Dedicatória/Agradecimentos/Epígrafe)
-        if not in_personal_section:
+        # Pronomes e verbos em 1ª pessoa (suprimidos em pré-textuais anteriores a Resumo/Introdução)
+        if not in_pretextual:
             for token_idx, token in enumerate(line_tokens):
+                raw_tok = raw_tokens[token_idx]
+                raw_clean = raw_tok.strip("\"'([{")
+
                 if token in FIRST_PERSON_PRONOUNS:
-                    # Disambiguação de 'nos': em português é contração da preposição 'em + os'
-                    # quando seguido de substantivos ou adjetivos plurais
+                    # Titulação acadêmica 'Me.' (Mestre) não é pronome 'me'
+                    if token == "me" and re.match(r"^Me\.", raw_clean):
+                        continue
+
+                    # Nomes próprios compostos capitalizados (ex.: 'Meu Dinheiro', 'Minha Conta')
+                    if token in _POSSESSIVE_PRONOUNS and token_idx + 1 < len(raw_tokens):
+                        next_raw_clean = raw_tokens[token_idx + 1].strip(".,;:?!'\"()[]{}")
+                        if raw_clean[:1].isupper() and next_raw_clean[:1].isupper():
+                            continue
+
+                    # Substantivo 'nós' em estruturas de dados / XML / grafos
+                    if token == "nós":
+                        if token_idx > 0 and line_tokens[token_idx - 1] in _NOS_PRECEDING_WORDS:
+                            continue
+                        if token_idx + 1 < len(raw_tokens):
+                            next_raw_clean = raw_tokens[token_idx + 1].strip(".,;:?!'\"()[]{}")
+                            if (
+                                line_tokens[token_idx + 1] in _NOS_FOLLOWING_TECH_WORDS
+                                or (len(next_raw_clean) >= 2 and next_raw_clean.isupper())
+                            ):
+                                continue
+
+                    # Disambiguação de 'nos': contração 'em + os' antes de substantivos/adjetivos plurais
                     if token == "nos" and token_idx + 1 < len(line_tokens):
                         next_token = line_tokens[token_idx + 1]
                         if next_token.endswith("s") or next_token in {"mais", "menos", "quais", "seus", "suas", "outros", "outras", "dados", "casos", "setores"}:
@@ -689,7 +795,7 @@ def analyze_scientific_tone(text: str, file_path: str | None = None) -> ToneAnal
     current_buf: list[str] = []
     current_start_line: int | None = None
     for line_idx, line in enumerate(lines, start=1):
-        if line.strip():
+        if line.strip() and line_idx not in pretextual_lines:
             if current_start_line is None:
                 current_start_line = line_idx
             current_buf.append(line)
@@ -703,13 +809,17 @@ def analyze_scientific_tone(text: str, file_path: str | None = None) -> ToneAnal
     for p_idx, (p_line, p) in enumerate(paragraphs_with_lines, start=1):
         clean_p = p.strip()
         p_words = clean_p.split()
-        # Se tem mais de 60 palavras e nenhuma citação ou número aparente
+        # Se tem mais de 60 palavras e nenhuma citação, evidência interna ou abertura de capítulo
         if len(p_words) > 60:
-            has_cite = bool(
+            has_grounding = bool(
                 re.search(r"(\\cite|@[\w-]+|\(\w+,\s*\d{4}\))", clean_p)
                 or re.search(r"\b(19\d\d|20\d\d)\b", clean_p)
+                or re.search(r"\b(?:Figura|Quadro|Tabela|Equa[çc][ãa]o|Se[çc][ãa]o|Cap[íi]tulo|Ap[êe]ndice|Anexo)\s+(?:\d+|[A-Z])\b", clean_p, re.IGNORECASE)
+                or re.search(r"\b\d+(?:[.,]\d+)?\s*(?:%|ms|s|kb|mb|gb|hz|testes?|casos?|requisi[çc][õo]es|linhas?|arquivos?)\b", clean_p, re.IGNORECASE)
+                or re.search(r"R\$\s*\d", clean_p)
+                or re.search(r"^(?:neste|este)\s+cap[íi]tulo\b|^(?:a\s+presente\s+(?:se[çc][ãa]o|monografia|disserta[çc][ãa]o|tese)|este\s+cap[íi]tulo)\s+(?:apresenta|detalha|descreve|aborda|est[áa]\s+organizad[ao])", clean_p, re.IGNORECASE)
             )
-            if not has_cite:
+            if not has_grounding:
                 issues.append(ToneIssue(
                     category="ungrounded_paragraph",
                     term=f"Parágrafo {p_idx} sem fundamentação",
@@ -719,9 +829,8 @@ def analyze_scientific_tone(text: str, file_path: str | None = None) -> ToneAnal
                 ))
 
     # Cálculo da nota de rigor
-    penalty = len(issues) * 7
-    score = max(10, 100 - penalty)
-    is_acceptable = score >= 75 and len(issues) <= 3
+    score = compute_tone_score(issues)
+    is_acceptable = score >= 75 and sum(1 for i in issues if i.category != "ungrounded_paragraph") <= 3
 
     suggested_rewrites = [
         {
