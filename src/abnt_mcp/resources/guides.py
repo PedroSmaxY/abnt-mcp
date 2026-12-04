@@ -90,7 +90,7 @@ O fluxo **Spec-Driven Development (SDD)** transforma a elaboração do trabalho 
 
 ## 1. AS TRÊS CAMADAS DO MANIFESTO (`abnt.spec.json` & `SPEC.md`)
 1. **Camada 1 — Perfil Normativo (`profile`):**
-   - `document_type`: `"tcc"`, `"dissertacao"`, `"tese"` (validados sob a **ABNT NBR 14724**) ou `"artigo"` (validado sob a **ABNT NBR 6022**, sem exigir capa, folha de rosto ou sumário).
+   - `document_type`: `"tcc"`, `"dissertacao"`, `"tese"` (validados sob a **ABNT NBR 14724**), `"artigo"` (validado sob a **ABNT NBR 6022**, sem exigir capa, folha de rosto ou sumário) ou `"trabalho"` (validado sob **`ABNT_14724_ENXUTO`**: apenas Capa, Folha de Rosto, Sumário, Introdução, Desenvolvimento, Conclusão e Referências, sem exigir resumo, abstract ou objetivos específicos).
    - `min_references`: Meta mínima de entradas no arquivo `.bib`.
    - `min_scientific_tone_score`: Índice mínimo de rigor e impessoalidade (0 a 100).
 2. **Camada 2 — Matriz Científica Rastreável (`specific_objectives`):**

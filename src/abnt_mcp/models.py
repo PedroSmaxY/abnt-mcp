@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 from typing import Any, Literal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class Author(BaseModel):
@@ -230,8 +230,8 @@ class AcademicPaper(BaseModel):
 
 class NormativeProfile(BaseModel):
     """Camada 1: Perfil normativo e institucional da especificação acadêmica."""
-    document_type: Literal["tcc", "dissertacao", "tese", "artigo"] = "tcc"
-    standard: Literal["ABNT_14724", "ABNT_6022"] = "ABNT_14724"
+    document_type: Literal["tcc", "dissertacao", "tese", "artigo", "trabalho"] = "tcc"
+    standard: Literal["ABNT_14724", "ABNT_6022", "ABNT_14724_ENXUTO"] = "ABNT_14724"
     institution: str | None = None
     course: str | None = None
     department: str | None = None
@@ -300,12 +300,22 @@ class ResearchSpec(BaseModel):
     spec_version: str = "1.0"
     title: str
     author: str | None = None
-    research_problem: str = Field(..., description="Pergunta de partida / problema de pesquisa")
-    general_objective: str = Field(..., description="Objetivo geral do estudo")
-    methodology_summary: str = Field(..., description="Abordagem, método e procedimentos")
-    specific_objectives: list[SpecificObjective] = Field(..., min_length=1)
+    research_problem: str = Field(default="", description="Pergunta de partida / problema de pesquisa")
+    general_objective: str = Field(default="", description="Objetivo geral do estudo")
+    methodology_summary: str = Field(default="", description="Abordagem, método e procedimentos")
+    specific_objectives: list[SpecificObjective] = Field(default_factory=list)
     profile: NormativeProfile = Field(default_factory=NormativeProfile)
     planned_chapters: list[PlannedChapter] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _validate_scientific_matrix_for_full_docs(self) -> "ResearchSpec":
+        """Exige matriz científica completa para monografias/artigos, dispensando-a em 'trabalho'."""
+        if self.profile.document_type != "trabalho" and not self.specific_objectives:
+            raise ValueError(
+                "specific_objectives deve conter ao menos 1 objetivo para documentos do tipo "
+                f"'{self.profile.document_type}'."
+            )
+        return self
 
 
 class ObjectiveAuditItem(BaseModel):
