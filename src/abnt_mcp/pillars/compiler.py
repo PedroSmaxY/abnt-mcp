@@ -34,21 +34,31 @@ def parse_typst_error(exc: Exception, raw_output: str = "") -> dict[str, Any]:
             pass
 
     suggestions: list[str] = []
-    msg_lower = msg.lower()
+    # Prioriza linhas de erro fatal ("error:") sobre avisos ("warning:") para evitar diagnósticos enganosos
+    combined_diag = f"{msg}\n{diagnostic}"
+    error_lines = [
+        ln.strip() for ln in combined_diag.splitlines()
+        if re.match(r"^\s*error\s*:", ln, re.IGNORECASE)
+    ]
+    focus_lower = "\n".join(error_lines).lower() if error_lines else msg.lower()
 
-    if "supplement" in msg_lower and "figure" in msg_lower:
+    if "biblatex" in focus_lower or "bibtex" in focus_lower or "unknown abbreviation" in focus_lower:
+        suggestions.append(
+            "Erro ao interpretar o arquivo .bib (BibLaTeX/BibTeX). Verifique campos como 'month=July' sem chaves ou execute 'clean_bibtex_file' para higienizar o arquivo."
+        )
+    if "supplement" in focus_lower and "figure" in focus_lower:
         suggestions.append(
             "Adicione o argumento 'supplement: [Quadro]' (ou suplemento correspondente) à chamada do elemento #figure."
         )
-    if "unclosed delimiter" in msg_lower or "unclosed" in msg_lower:
+    if "unclosed delimiter" in focus_lower or "unclosed" in focus_lower:
         suggestions.append(
             "Verifique delimitadores não fechados na linha indicada: aspas duplas (\"), chaves ({}), parênteses () ou colchetes []."
         )
-    if "file not found" in msg_lower or "searched at" in msg_lower:
+    if "file not found" in focus_lower or "searched at" in focus_lower:
         suggestions.append(
             "Verifique se o caminho do arquivo (imagem ou inclusão) existe fisicamente e se está com o caminho relativo correto."
         )
-    if "unknown font" in msg_lower or "font" in msg_lower and "not found" in msg_lower:
+    if "unknown font" in focus_lower or ("font" in focus_lower and "not found" in focus_lower):
         suggestions.append(
             "A fonte especificada não foi encontrada no sistema. Utilize fontes padrão como 'Arial' ou 'Times New Roman'."
         )

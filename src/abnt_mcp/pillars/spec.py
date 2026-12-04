@@ -242,7 +242,7 @@ def init_project_spec(
     cover_header_lines = (
         list(inferred_profile.get("cover_header_lines", []))
         if inferred_profile
-        else ([effective_institution] if effective_institution else [])
+        else [ln for ln in (effective_institution, effective_course) if ln]
     )
     preamble_text = inferred_profile.get("preamble_text") if inferred_profile else None
     required_pre_textual = (
@@ -302,6 +302,21 @@ def init_project_spec(
     }
 
 
+def _build_default_preamble(inst: str, course: str | None, compact: bool) -> str:
+    """Monta a nota de apresentação da Folha de Rosto incorporando o curso quando informado."""
+    course_clean = (course or "").strip()
+    if compact:
+        if course_clean:
+            return f"Trabalho acadêmico apresentado ao Curso de {course_clean} da {inst} como requisito parcial de avaliação."
+        return f"Trabalho acadêmico apresentado à {inst} como requisito parcial de avaliação."
+    if course_clean:
+        return (
+            f"Trabalho de Conclusão de Curso apresentado ao Curso de {course_clean} da {inst} "
+            f"como requisito parcial para obtenção do título de Bacharel em {course_clean}."
+        )
+    return f"Trabalho de Conclusão de Curso apresentado à {inst} como requisito parcial para obtenção do título acadêmico."
+
+
 def _render_dynamic_pre_textual(
     format: Literal["typst", "latex", "markdown"],
     spec: ResearchSpec,
@@ -325,9 +340,7 @@ def _render_dynamic_pre_textual(
     title = spec.title
     inst = spec.profile.institution or "Instituição de Ensino Superior"
     advisor = spec.profile.advisor or "Prof. Dr. Nome do Orientador"
-    preamble = spec.profile.preamble_text or (
-        f"Trabalho de Conclusão de Curso apresentado à {inst} como requisito parcial para obtenção do título acadêmico."
-    )
+    preamble = spec.profile.preamble_text or _build_default_preamble(inst, spec.profile.course, compact=False)
 
     pre_resumo_chunks: list[str] = []
     post_abstract_chunks: list[str] = []
@@ -618,16 +631,10 @@ def _render_scaffolded_typst(spec: ResearchSpec) -> str:
         logo_block = f'  #image("{spec.profile.cover_logo_path}", width: 3cm)\n  #v(0.5cm)\n'
 
     inst_name = spec.profile.institution or "Instituição"
+    default_preamble = _build_default_preamble(inst_name, spec.profile.course, compact=compact)
     if compact:
-        default_preamble = (
-            f"Trabalho acadêmico apresentado à {inst_name} como requisito parcial de avaliação."
-        )
         advisor_line = f"Professor(a): {spec.profile.advisor}" if spec.profile.advisor else ""
     else:
-        default_preamble = (
-            f"Trabalho de Conclusão de Curso apresentado à {inst_name} "
-            "como requisito parcial para obtenção do título acadêmico."
-        )
         advisor_line = (
             f"Orientador(a): {spec.profile.advisor}"
             if spec.profile.advisor
@@ -842,11 +849,7 @@ def _render_scaffolded_latex(spec: ResearchSpec) -> str:
     compact = _is_compact_work(spec)
     inst = spec.profile.institution or "UNIVERSIDADE FEDERAL"
     advisor = spec.profile.advisor or ("Prof. Dr. Nome do Professor" if compact else "Prof. Dr. Nome do Orientador")
-    default_preamble = (
-        f"Trabalho acadêmico apresentado à {inst} como requisito parcial de avaliação."
-        if compact
-        else f"Trabalho de Conclusão de Curso apresentado à {inst} como requisito parcial para obtenção do grau acadêmico."
-    )
+    default_preamble = _build_default_preamble(inst, spec.profile.course, compact=compact)
     preamble = spec.profile.preamble_text or default_preamble
     logo_cmd = ""
     if spec.profile.has_cover_logo and spec.profile.cover_logo_path:
@@ -945,11 +948,7 @@ def _render_scaffolded_markdown(spec: ResearchSpec) -> str:
     compact = _is_compact_work(spec)
     inst = spec.profile.institution or "UNIVERSIDADE FEDERAL"
     advisor = spec.profile.advisor or ("Prof. Dr. Nome do Professor" if compact else "Prof. Dr. Nome do Orientador")
-    default_preamble = (
-        f"Trabalho acadêmico apresentado à {inst} como requisito parcial de avaliação."
-        if compact
-        else f"Trabalho de Conclusão de Curso apresentado à {inst} como requisito parcial para obtenção do título acadêmico."
-    )
+    default_preamble = _build_default_preamble(inst, spec.profile.course, compact=compact)
     preamble = spec.profile.preamble_text or default_preamble
     logo_md = ""
     if spec.profile.has_cover_logo and spec.profile.cover_logo_path:
@@ -1158,19 +1157,11 @@ def scaffold_project(
 
     main_file.write_text(main_content, encoding="utf-8")
 
-    intro_chapter = target_dir / "capitulos" / f"01-introducao{ext}"
-    intro_body = eff_problem or f"Contextualização inicial do trabalho '{title}'."
-    intro_chapter.write_text(
-        f"// Capítulo 1 - Introdução ({title})\n{intro_body}\n" if format == "typst" else f"% Capítulo 1 - Introdução ({title})\n{intro_body}\n",
-        encoding="utf-8",
-    )
-
     created_files = [
         str(main_file),
         str(bib_file),
         spec_res["spec_json_path"],
         spec_res["spec_md_path"],
-        str(intro_chapter),
     ]
     if spec.profile.cover_logo_path:
         created_files.append(str(target_dir / spec.profile.cover_logo_path))
