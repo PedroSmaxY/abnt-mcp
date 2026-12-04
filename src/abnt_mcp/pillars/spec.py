@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import tempfile
 import unicodedata
 from pathlib import Path
 from typing import Any, Literal
@@ -33,6 +34,7 @@ from abnt_mcp.pillars.diagnostics import (
     audit_citations_and_references,
     analyze_scientific_tone,
     audit_project_illustrations_and_tables,
+    collect_manuscript_files,
 )
 
 
@@ -1228,7 +1230,7 @@ def _extract_candidate_keywords(text: str) -> list[str]:
 
 
 def _collect_manuscript_text(project_path: Path) -> str:
-    """Coleta todo o texto do manuscrito ignorando SPEC.md e arquivos ocultos."""
+    """Coleta todo o texto do manuscrito respeitando o formato do projeto e ignorando meta-docs."""
     if project_path.is_file():
         if project_path.suffix.lower() == ".pdf":
             from abnt_mcp.parsers.pdf_reader import extract_pdf_section
@@ -1236,17 +1238,11 @@ def _collect_manuscript_text(project_path: Path) -> str:
         return project_path.read_text(encoding="utf-8", errors="replace")
 
     chunks: list[str] = []
-    for f in sorted(project_path.rglob("*")):
-        if (
-            f.is_file()
-            and f.suffix.lower() in {".tex", ".md", ".typ"}
-            and f.name != "SPEC.md"
-            and not any(p.startswith(".") or p in {"build", "dist", ".venv"} for p in f.parts)
-        ):
-            try:
-                chunks.append(f.read_text(encoding="utf-8", errors="replace"))
-            except Exception:
-                continue
+    for f in collect_manuscript_files(project_path):
+        try:
+            chunks.append(f.read_text(encoding="utf-8", errors="replace"))
+        except Exception:
+            continue
     return "\n\n".join(chunks)
 
 
@@ -1326,11 +1322,12 @@ def _render_compliance_report_markdown(result: SpecAuditResult) -> str:
 def audit_project_against_spec(
     project_path: str | Path,
     spec_path: str | Path | None = None,
+    save_report: bool = False,
 ) -> SpecAuditResult:
     """
     Executa a auditoria SDD completa confrontando o manuscrito acadêmico com o
     manifesto `abnt.spec.json` nas 3 camadas (Perfil Normativo/Institucional, Objetivos Específicos e Capítulos),
-    auditando ilustrações/tabelas e persistindo relatórios em `.abnt-mcp/`.
+    auditando ilustrações/tabelas e persistindo relatórios (em diretório temporário por padrão ou em `.abnt-mcp/` quando `save_report=True`).
     """
     path = Path(project_path)
     if not path.exists():
@@ -1344,7 +1341,27 @@ def audit_project_against_spec(
     citations_res = audit_citations_and_references(path)
     illus_res = audit_project_illustrations_and_tables(path)
     full_text = _collect_manuscript_text(path)
-    tone_res = analyze_scientific_tone(full_text)
+
+    if path.is_file() and path.suffix.lower() == ".pdf":
+        tone_res = analyze_scientific_tone(full_text, file_path=path.name)
+    else:
+        tone_diagnostics_acc: list[DiagnosticItem] = []
+        tone_issues_count = 0
+        for mf in collect_manuscript_files(path):
+            rel_mf = str(mf.relative_to(proj_dir)) if mf.is_relative_to(proj_dir) else mf.name
+            try:
+                mf_text = mf.read_text(encoding="utf-8", errors="replace")
+            except Exception:
+                continue
+            mf_tone = analyze_scientific_tone(mf_text, file_path=rel_mf)
+            tone_diagnostics_acc.extend(mf_tone.diagnostics)
+            tone_issues_count += mf_tone.issues_count
+        agg_tone_score = max(10, 100 - tone_issues_count * 7)
+        tone_res = analyze_scientific_tone("", file_path=None)
+        tone_res.score = agg_tone_score
+        tone_res.issues_count = tone_issues_count
+        tone_res.is_acceptable = agg_tone_score >= 75 and tone_issues_count <= 3
+        tone_res.diagnostics = tone_diagnostics_acc
 
     body_text, conclusion_text = _split_body_and_conclusion(full_text)
     body_lower = body_text.lower()
@@ -1608,9 +1625,13 @@ def audit_project_against_spec(
         recommendations=recommendations,
     )
 
-    # 6. Persiste relatórios em .abnt-mcp/
+    # 6. Persiste relatórios (em .abnt-mcp/ somente quando save_report=True; caso contrário em diretório temporário do SO)
     try:
-        reports_dir = proj_dir / ".abnt-mcp"
+        reports_dir = (
+            proj_dir / ".abnt-mcp"
+            if save_report
+            else Path(tempfile.gettempdir()) / "abnt-mcp" / proj_dir.name
+        )
         reports_dir.mkdir(parents=True, exist_ok=True)
         last_audit_json = reports_dir / "last-audit.json"
         report_md = reports_dir / "relatorio-conformidade.md"

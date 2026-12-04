@@ -6,6 +6,7 @@ e Análise de Tom e Rigor Científico.
 
 from __future__ import annotations
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,8 @@ from abnt_mcp.config import (
     COLLOQUIALISMS,
     RE_INVALID_SECTION_DOT,
     NORMATIVE_RULES,
+    IGNORED_META_DOCS,
+    IGNORED_PROJECT_DIRS,
 )
 from abnt_mcp.models import (
     DiagnosticItem,
@@ -129,6 +132,97 @@ ELEMENT_PATTERNS: dict[str, re.Pattern] = {
 }
 
 
+def _is_ignored_manuscript_path(file_path: Path, project_root: Path) -> bool:
+    """Verifica se o arquivo pertence a meta-documentação ou diretórios de infraestrutura ignorados."""
+    if file_path.name in IGNORED_META_DOCS:
+        return True
+    try:
+        rel_parts = file_path.relative_to(project_root).parts
+    except ValueError:
+        rel_parts = file_path.parts
+    return any(p.startswith(".") or p in IGNORED_PROJECT_DIRS for p in rel_parts)
+
+
+def _resolve_typst_includes(entry: Path, project_root: Path, visited: set[Path]) -> list[Path]:
+    """Resolve recursivamente arquivos incluídos via #include ou #import em projetos Typst."""
+    resolved_entry = entry.resolve()
+    if resolved_entry in visited or not entry.is_file():
+        return []
+    visited.add(resolved_entry)
+    ordered = [entry]
+    try:
+        content = entry.read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        return ordered
+    for match in re.finditer(r'^\s*#(?:include|import)\s+"([^"]+\.typ)"', content, re.MULTILINE):
+        target = (entry.parent / match.group(1)).resolve()
+        if target.is_file() and target.is_relative_to(project_root.resolve()):
+            ordered.extend(_resolve_typst_includes(target, project_root, visited))
+    return ordered
+
+
+def _resolve_latex_includes(entry: Path, project_root: Path, visited: set[Path]) -> list[Path]:
+    """Resolve recursivamente arquivos incluídos via \\input ou \\include em projetos LaTeX."""
+    resolved_entry = entry.resolve()
+    if resolved_entry in visited or not entry.is_file():
+        return []
+    visited.add(resolved_entry)
+    ordered = [entry]
+    try:
+        content = entry.read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        return ordered
+    for match in re.finditer(r'\\(?:input|include)\{([^}]+)\}', content):
+        rel_target = match.group(1).strip()
+        if not rel_target.endswith(".tex"):
+            rel_target += ".tex"
+        target = (entry.parent / rel_target).resolve()
+        if target.is_file() and target.is_relative_to(project_root.resolve()):
+            ordered.extend(_resolve_latex_includes(target, project_root, visited))
+    return ordered
+
+
+def collect_manuscript_files(project_path: Path) -> list[Path]:
+    """
+    Coleta apenas os arquivos do manuscrito acadêmico, respeitando o formato do projeto:
+    - Projetos Typst (`main.typ` ou `*.typ`): segue `main.typ` + `#include`/`#import` (fallback `*.typ`) e ignora `.md`.
+    - Projetos LaTeX (`main.tex` ou `*.tex`): segue `main.tex` + `\\input`/`\\include` (fallback `*.tex`) e ignora `.md`.
+    - Projetos Markdown: coleta `*.md`/`*.markdown` ignorando README, AGENTS, SPEC, CHANGELOG, `docs/`, etc.
+    """
+    if project_path.is_file():
+        return [project_path]
+
+    main_typ = project_path / "main.typ"
+    typ_files = sorted(
+        f for f in project_path.rglob("*.typ")
+        if f.is_file() and not _is_ignored_manuscript_path(f, project_path)
+    )
+    if main_typ.is_file():
+        included = _resolve_typst_includes(main_typ, project_path, set())
+        # Inclui eventuais .typ adicionais não alcançados apenas se main.typ não tiver includes
+        return included if len(included) > 1 or not typ_files else typ_files
+    if typ_files:
+        return typ_files
+
+    main_tex = project_path / "main.tex"
+    tex_files = sorted(
+        f for f in project_path.rglob("*.tex")
+        if f.is_file() and not _is_ignored_manuscript_path(f, project_path)
+    )
+    if main_tex.is_file():
+        included_tex = _resolve_latex_includes(main_tex, project_path, set())
+        return included_tex if len(included_tex) > 1 or not tex_files else tex_files
+    if tex_files:
+        return tex_files
+
+    return sorted(
+        f for f in project_path.rglob("*")
+        if f.is_file()
+        and f.suffix.lower() in {".md", ".markdown"}
+        and not _is_ignored_manuscript_path(f, project_path)
+    )
+
+
 def check_project_structure(project_path: str | Path, standard: str = "ABNT_14724") -> StructureCheckResult:
     """
     Verifica a presença e a conformidade dos elementos pré-textuais, textuais
@@ -200,12 +294,7 @@ def check_project_structure(project_path: str | Path, standard: str = "ABNT_1472
                 except Exception:
                     pass
     else:
-        files = [
-            f for f in path.rglob("*")
-            if f.is_file() and f.suffix.lower() in {".tex", ".md", ".typ"}
-            and f.name != "SPEC.md"
-            and not any(p.startswith(".") or p in {"build", "dist", ".venv"} for p in f.parts)
-        ]
+        files = collect_manuscript_files(path)
         for f in files:
             try:
                 all_content.append(f.read_text(encoding="utf-8", errors="replace"))
@@ -473,23 +562,66 @@ def audit_citations_and_references(
     )
 
 
-def analyze_scientific_tone(text: str) -> ToneAnalysisResult:
+_ESTUDO_NOMINAL_DETERMINERS: set[str] = {
+    "o", "um", "este", "esse", "aquele", "deste", "desse", "daquele",
+    "neste", "nesse", "naquele", "do", "no", "ao", "pelo",
+    "presente", "atual", "referido", "respectivo", "tal", "cada", "todo",
+}
+
+_PERSONAL_SECTION_KEYWORDS = ("dedicatoria", "agradecimentos", "epigrafe")
+
+
+def _strip_accents_lower(text: str) -> str:
+    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii").lower()
+
+
+def _classify_section_heading(line_clean: str) -> str | None:
+    """Retorna 'personal' para Dedicatória/Agradecimentos/Epígrafe, 'other' para outros cabeçalhos, ou None."""
+    is_heading = (
+        line_clean.startswith(("=", "#"))
+        or bool(re.match(r"\\(?:chapter|section|subsection)\*?\{", line_clean))
+        or _strip_accents_lower(line_clean.strip()) in _PERSONAL_SECTION_KEYWORDS
+    )
+    if not is_heading:
+        return None
+    norm = _strip_accents_lower(line_clean)
+    if any(kw in norm for kw in _PERSONAL_SECTION_KEYWORDS):
+        return "personal"
+    # Ignora comentários Typst/LaTeX que começam com #set/#show/#import/#include/#figure/#text/#align/#v
+    if re.match(r"^#(?:set|show|import|include|figure|text|align|v|block|outline|bibliography|pagebreak|counter|let)\b", line_clean):
+        return None
+    return "other"
+
+
+def analyze_scientific_tone(text: str, file_path: str | None = None) -> ToneAnalysisResult:
     """
     Analisa o tom acadêmico e rigor científico:
-    - 1ª pessoa ("eu fiz", "nós achamos", "meu trabalho")
+    - 1ª pessoa ("eu fiz", "nós achamos", "meu trabalho"), excluindo Dedicatória, Agradecimentos e Epígrafe
     - Juízos de valor sem fundamentação ("obviamente", "claramente")
     - Coloquialismos ("a gente", "pra caramba", "coisa")
-    - Parágrafos longos sem fundamentação
+    - Parágrafos longos sem fundamentação (com cálculo de linha real)
     """
     issues: list[ToneIssue] = []
     lines = text.splitlines()
     words = text.split()
     total_words = len(words)
+    in_personal_section = False
 
     # 1. Checagem linha a linha por palavras e expressões
     for line_idx, line in enumerate(lines, start=1):
         line_clean = line.strip()
-        if not line_clean or line_clean.startswith("%") or line_clean.startswith("#"):
+        if not line_clean or line_clean.startswith("%") or line_clean.startswith("//"):
+            continue
+
+        heading_kind = _classify_section_heading(line_clean)
+        if heading_kind == "personal":
+            in_personal_section = True
+            continue
+        if heading_kind == "other":
+            in_personal_section = False
+            continue
+
+        if line_clean.startswith("#"):
             continue
 
         line_tokens = [
@@ -497,33 +629,37 @@ def analyze_scientific_tone(text: str) -> ToneAnalysisResult:
             for t in line_clean.split()
         ]
 
-        # Pronomes em 1ª pessoa
-        for token_idx, token in enumerate(line_tokens):
-            if token in FIRST_PERSON_PRONOUNS:
-                # Disambiguação de 'nos': em português é contração da preposição 'em + os'
-                # quando seguido de substantivos ou adjetivos plurais
-                if token == "nos" and token_idx + 1 < len(line_tokens):
-                    next_token = line_tokens[token_idx + 1]
-                    if next_token.endswith("s") or next_token in {"mais", "menos", "quais", "seus", "suas", "outros", "outras", "dados", "casos", "setores"}:
+        # Pronomes e verbos em 1ª pessoa (suprimidos em Dedicatória/Agradecimentos/Epígrafe)
+        if not in_personal_section:
+            for token_idx, token in enumerate(line_tokens):
+                if token in FIRST_PERSON_PRONOUNS:
+                    # Disambiguação de 'nos': em português é contração da preposição 'em + os'
+                    # quando seguido de substantivos ou adjetivos plurais
+                    if token == "nos" and token_idx + 1 < len(line_tokens):
+                        next_token = line_tokens[token_idx + 1]
+                        if next_token.endswith("s") or next_token in {"mais", "menos", "quais", "seus", "suas", "outros", "outras", "dados", "casos", "setores"}:
+                            continue
+
+                    issues.append(ToneIssue(
+                        category="first_person",
+                        term=token,
+                        context=line_clean[:120],
+                        line_number=line_idx,
+                        suggestion=f"Substitua o pronome '{token}' por construção impessoal (ex: 'observou-se', 'constata-se')."
+                    ))
+
+                # Verbos em 1ª pessoa
+                if token in FIRST_PERSON_VERBS:
+                    # Disambiguação de 'estudo': substantivo quando precedido por determinante/preposição
+                    if token == "estudo" and token_idx > 0 and line_tokens[token_idx - 1] in _ESTUDO_NOMINAL_DETERMINERS:
                         continue
-
-                issues.append(ToneIssue(
-                    category="first_person",
-                    term=token,
-                    context=line_clean[:120],
-                    line_number=line_idx,
-                    suggestion=f"Substitua o pronome '{token}' por construção impessoal (ex: 'observou-se', 'constata-se')."
-                ))
-
-            # Verbos em 1ª pessoa
-            if token in FIRST_PERSON_VERBS:
-                issues.append(ToneIssue(
-                    category="first_person",
-                    term=token,
-                    context=line_clean[:120],
-                    line_number=line_idx,
-                    suggestion=f"Substitua a conjugação em 1ª pessoa '{token}' pela voz passiva sintética (ex: 'analisou-se', 'propôs-se')."
-                ))
+                    issues.append(ToneIssue(
+                        category="first_person",
+                        term=token,
+                        context=line_clean[:120],
+                        line_number=line_idx,
+                        suggestion=f"Substitua a conjugação em 1ª pessoa '{token}' pela voz passiva sintética (ex: 'analisou-se', 'propôs-se')."
+                    ))
 
         # Juízos de valor
         lower_line = line_clean.lower()
@@ -548,15 +684,29 @@ def analyze_scientific_tone(text: str) -> ToneAnalysisResult:
                     suggestion=suggestion
                 ))
 
-    # 2. Checagem de parágrafos sem fundamentação
-    paragraphs = text.split("\n\n")
-    for p_idx, p in enumerate(paragraphs, start=1):
+    # 2. Checagem de parágrafos sem fundamentação (preservando número de linha real)
+    paragraphs_with_lines: list[tuple[int, str]] = []
+    current_buf: list[str] = []
+    current_start_line: int | None = None
+    for line_idx, line in enumerate(lines, start=1):
+        if line.strip():
+            if current_start_line is None:
+                current_start_line = line_idx
+            current_buf.append(line)
+        elif current_buf:
+            paragraphs_with_lines.append((current_start_line or line_idx, "\n".join(current_buf)))
+            current_buf = []
+            current_start_line = None
+    if current_buf:
+        paragraphs_with_lines.append((current_start_line or 1, "\n".join(current_buf)))
+
+    for p_idx, (p_line, p) in enumerate(paragraphs_with_lines, start=1):
         clean_p = p.strip()
         p_words = clean_p.split()
         # Se tem mais de 60 palavras e nenhuma citação ou número aparente
         if len(p_words) > 60:
             has_cite = bool(
-                re.search(r"(\\cite|@\w+|\(\w+,\s*\d{4}\))", clean_p)
+                re.search(r"(\\cite|@[\w-]+|\(\w+,\s*\d{4}\))", clean_p)
                 or re.search(r"\b(19\d\d|20\d\d)\b", clean_p)
             )
             if not has_cite:
@@ -564,7 +714,7 @@ def analyze_scientific_tone(text: str) -> ToneAnalysisResult:
                     category="ungrounded_paragraph",
                     term=f"Parágrafo {p_idx} sem fundamentação",
                     context=clean_p[:140] + "...",
-                    line_number=None,
+                    line_number=p_line,
                     suggestion="Parágrafo extenso contendo alegações sem citação bibliográfica ou comprovação empírica direta."
                 ))
 
@@ -598,6 +748,7 @@ def analyze_scientific_tone(text: str) -> ToneAnalysisResult:
             confidence="medium",
             message=f"[{iss.category}] Termo ou trecho detectado: '{iss.term}'.",
             suggestion=iss.suggestion,
+            file=file_path,
             line=iss.line_number,
             human_review_required=True,
         )
@@ -616,11 +767,143 @@ def analyze_scientific_tone(text: str) -> ToneAnalysisResult:
     )
 
 
+def _extract_balanced_bracket(text: str, open_idx: int) -> str:
+    """Extrai conteúdo dentro de `[...]` balanceado em Typst."""
+    depth = 0
+    in_str = False
+    escape = False
+    for pos in range(open_idx, len(text)):
+        ch = text[pos]
+        if escape:
+            escape = False
+        elif ch == "\\" and in_str:
+            escape = True
+        elif ch == '"':
+            in_str = not in_str
+        elif not in_str:
+            if ch == "[":
+                depth += 1
+            elif ch == "]":
+                depth -= 1
+                if depth == 0:
+                    return text[open_idx + 1 : pos]
+    return text[open_idx + 1 :]
+
+
+def _extract_typst_figures(content: str) -> list[dict[str, Any]]:
+    """
+    Extrai blocos `#figure(...)` balanceados de arquivos Typst, identificando:
+    - categoria ('figura', 'tabela', 'quadro') via kind/supplement/table()/image()
+    - legenda (`caption: [...]` ou `"..."`)
+    - rótulo opcional (`<fig-...>`) logo após o fechamento do bloco
+    - intervalo de linhas (`start_line`, `end_line`) e presença de `Fonte:` no bloco ou linhas adjacentes.
+    """
+    results: list[dict[str, Any]] = []
+    lines = content.splitlines()
+    n = len(content)
+    idx = 0
+
+    while idx < n:
+        # Ignora comentários de linha Typst (// ...)
+        if content[idx:idx + 2] == "//":
+            nl = content.find("\n", idx)
+            idx = n if nl == -1 else nl + 1
+            continue
+
+        if content.startswith("#figure(", idx):
+            start_pos = idx
+            open_paren = idx + len("#figure")
+            depth = 0
+            bracket_depth = 0
+            in_str = False
+            escape = False
+            pos = open_paren
+
+            while pos < n:
+                ch = content[pos]
+                if escape:
+                    escape = False
+                elif ch == "\\" and in_str:
+                    escape = True
+                elif ch == '"':
+                    in_str = not in_str
+                elif not in_str:
+                    if ch == "[":
+                        bracket_depth += 1
+                    elif ch == "]" and bracket_depth > 0:
+                        bracket_depth -= 1
+                    elif bracket_depth == 0:
+                        if ch == "(":
+                            depth += 1
+                        elif ch == ")":
+                            depth -= 1
+                            if depth == 0:
+                                break
+                pos += 1
+
+            end_pos = min(pos, n - 1)
+            block_body = content[open_paren + 1 : end_pos]
+            start_line = content[:start_pos].count("\n") + 1
+            end_line = content[:end_pos].count("\n") + 1
+
+            # Verifica rótulo opcional `<label>` logo após `)`
+            label_match = re.match(r"\s*<([a-zA-Z0-9_:-]+)>", content[end_pos + 1 :])
+            label = label_match.group(1) if label_match else None
+
+            # Classificação da categoria (ABNT / IBGE)
+            kind_match = re.search(r'kind\s*:\s*"([^"]+)"', block_body, re.IGNORECASE)
+            supp_match = re.search(r'supplement\s*:\s*(?:\[([^\]]*)\]|"([^"]*)")', block_body, re.IGNORECASE)
+            kind_str = (kind_match.group(1) if kind_match else "").strip().lower()
+            supp_str = ((supp_match.group(1) or supp_match.group(2)) if supp_match else "").strip().lower()
+
+            if kind_str == "quadro" or "quadro" in supp_str:
+                category = "quadro"
+            elif kind_str in {"table", "tabela"} or "tabela" in supp_str or re.search(r"\btable\s*\(", block_body):
+                category = "tabela"
+            else:
+                category = "figura"
+
+            cap_key_match = re.search(r'caption\s*:\s*(\[|")', block_body)
+            if cap_key_match:
+                delim = cap_key_match.group(1)
+                if delim == "[":
+                    caption_title = _extract_balanced_bracket(block_body, cap_key_match.start(1)).strip()
+                else:
+                    str_m = re.match(r'"((?:[^"\\]|\\.)*)"', block_body[cap_key_match.start(1):])
+                    caption_title = (str_m.group(1) if str_m else "").strip()
+            else:
+                caption_title = "Sem legenda"
+            caption_title = re.sub(r"\s+", " ", caption_title)
+
+            # Verifica presença de 'Fonte:' dentro do bloco ou até 6 linhas após o fechamento
+            after_lines = "\n".join(lines[end_line : min(len(lines), end_line + 6)])
+            has_source = bool(
+                re.search(r"\bfonte\s*:", block_body, re.IGNORECASE)
+                or re.search(r"\bfonte\s*:", after_lines, re.IGNORECASE)
+            )
+
+            results.append({
+                "category": category,
+                "caption": caption_title,
+                "label": label,
+                "start_line": start_line,
+                "end_line": end_line,
+                "start_pos": start_pos,
+                "has_source": has_source,
+            })
+            idx = end_pos + 1
+            continue
+
+        idx += 1
+
+    return results
+
+
 def audit_project_illustrations_and_tables(project_path: str | Path) -> IllustrationAuditResult:
     """
     Audita figuras, tabelas e quadros do projeto conforme a ABNT NBR 14724 (item 5.8)
     e as Normas de Apresentação Tabular do IBGE (1993):
-    1. Verifica chamada prévia obrigatória no texto antes da ilustração/tabela ('Figura X', 'Tabela X', 'Quadro X');
+    1. Verifica chamada prévia obrigatória no texto antes da ilustração/tabela ('Figura X', 'Tabela X', 'Quadro X' ou '@label' no Typst);
     2. Verifica presença obrigatória de 'Fonte:' (ou '\\fonte{...}') na parte inferior;
     3. Verifica existência física dos arquivos de imagem referenciados em Markdown, LaTeX e Typst;
     4. Verifica sequência numérica (sem saltos ou duplicidades por categoria);
@@ -631,16 +914,7 @@ def audit_project_illustrations_and_tables(project_path: str | Path) -> Illustra
         raise FileNotFoundError(f"Caminho do projeto não encontrado: {path}")
 
     project_dir = path if path.is_dir() else path.parent
-    if path.is_file():
-        files = [path]
-    else:
-        files = sorted([
-            f for f in path.rglob("*")
-            if f.is_file()
-            and f.suffix.lower() in {".tex", ".md", ".typ"}
-            and f.name != "SPEC.md"
-            and not any(p.startswith(".") or p in {"build", "dist", ".venv"} for p in f.parts)
-        ])
+    files = collect_manuscript_files(path)
 
     unreferenced_items: list[dict[str, Any]] = []
     missing_sources: list[dict[str, Any]] = []
@@ -662,6 +936,8 @@ def audit_project_illustrations_and_tables(project_path: str | Path) -> Illustra
         re.compile(r'#?image\("([^"]+)"'),
     ]
 
+    accumulated_preceding_text = ""
+
     for f in files:
         try:
             content = f.read_text(encoding="utf-8", errors="replace")
@@ -670,6 +946,7 @@ def audit_project_illustrations_and_tables(project_path: str | Path) -> Illustra
 
         rel_file = str(f.relative_to(project_dir)) if f.is_relative_to(project_dir) else f.name
         lines = content.splitlines()
+        is_typst = f.suffix.lower() == ".typ"
 
         # 1. Verifica caminhos de imagens quebrados
         for line_idx, line in enumerate(lines, start=1):
@@ -702,8 +979,81 @@ def audit_project_illustrations_and_tables(project_path: str | Path) -> Illustra
                             human_review_required=False,
                         ))
 
-        # 2. Verifica declarações de Figuras, Tabelas e Quadros
+        # 2. Para arquivos Typst, extrai blocos `#figure(...)` nativos
+        typst_covered_lines: set[int] = set()
+        if is_typst:
+            typst_figs = _extract_typst_figures(content)
+            for tf in typst_figs:
+                kind_raw = tf["category"]
+                caption_title = tf["caption"]
+                line_no = tf["start_line"]
+                for ln_no in range(tf["start_line"], tf["end_line"] + 1):
+                    typst_covered_lines.add(ln_no)
+
+                counts[kind_raw] += 1
+                num_val = counts[kind_raw]
+                seen_numbers[kind_raw].append((num_val, rel_file, line_no))
+
+                preceding_text = accumulated_preceding_text + "\n" + content[: tf["start_pos"]]
+                label = tf["label"]
+                call_parts = [rf"\b{kind_raw}\s+{num_val}\b"]
+                if label:
+                    call_parts.append(rf"@{re.escape(label)}\b")
+                call_regex = re.compile("|".join(call_parts), re.IGNORECASE)
+
+                if not call_regex.search(preceding_text):
+                    unref_info = {
+                        "type": kind_raw,
+                        "number": num_val,
+                        "title": caption_title,
+                        "file": rel_file,
+                        "line": line_no,
+                    }
+                    unreferenced_items.append(unref_info)
+                    label_hint = f" ou '@{label}'" if label else ""
+                    diagnostics.append(DiagnosticItem(
+                        rule_id="NBR14724-R03",
+                        nature="normative",
+                        severity="warning",
+                        confidence="high",
+                        message=(
+                            f"{kind_raw.capitalize()} {num_val} ('{caption_title}') não possui chamada textual prévia "
+                            f"no parágrafo anterior (ex: 'conforme a {kind_raw.capitalize()} {num_val}'{label_hint})."
+                        ),
+                        suggestion=f"Insira uma chamada no texto antes da {kind_raw.capitalize()} {num_val}.",
+                        file=rel_file,
+                        line=line_no,
+                        human_review_required=False,
+                    ))
+
+                if not tf["has_source"]:
+                    miss_info = {
+                        "type": kind_raw,
+                        "number": num_val,
+                        "title": caption_title,
+                        "file": rel_file,
+                        "line": line_no,
+                    }
+                    missing_sources.append(miss_info)
+                    diagnostics.append(DiagnosticItem(
+                        rule_id="NBR14724-R03",
+                        nature="normative",
+                        severity="error",
+                        confidence="high",
+                        message=(
+                            f"{kind_raw.capitalize()} {num_val} ('{caption_title}') não apresenta indicação obrigatória "
+                            "de 'Fonte:' na parte inferior (mesmo quando elaborada pelo próprio autor)."
+                        ),
+                        suggestion="Adicione 'Fonte: Elaborado pelo autor (ANO).' na parte inferior.",
+                        file=rel_file,
+                        line=line_no,
+                        human_review_required=False,
+                    ))
+
+        # 3. Verifica declarações explícitas (Markdown / LaTeX / fallback)
         for idx, line in enumerate(lines):
+            if (idx + 1) in typst_covered_lines:
+                continue
             m_decl = decl_pattern.search(line)
             if not m_decl:
                 continue
@@ -823,6 +1173,8 @@ def audit_project_illustrations_and_tables(project_path: str | Path) -> Illustra
                         line=line_no,
                         human_review_required=True,
                     ))
+
+        accumulated_preceding_text += "\n" + content
 
     # 3. Verifica sequência numérica por categoria
     for kind_raw, items_list in seen_numbers.items():
