@@ -17,7 +17,12 @@ from abnt_mcp.parsers.bibtex import (
     append_entry_if_absent,
     clean_latex_accents,
 )
-from abnt_mcp.pillars.diagnostics import check_project_structure, analyze_scientific_tone
+from abnt_mcp.pillars.diagnostics import (
+    check_project_structure,
+    analyze_scientific_tone,
+    audit_citations_and_references,
+    collect_manuscript_files,
+)
 
 
 def search_academic_literature(
@@ -162,7 +167,7 @@ def fetch_bibtex_by_doi_service(doi: str, bib_file: str | None = None) -> dict[s
             }
 
         bibtex_text = resp.content.decode("utf-8", errors="replace")
-        bibtex_clean = clean_latex_accents(bibtex_text)
+        bibtex_clean, _ = sanitize_bibtex_string(bibtex_text)
 
         # Se caminho do arquivo foi informado, anexa com segurança
         file_result = None
@@ -245,17 +250,21 @@ def simulate_banca_examination(project_path: str) -> dict[str, Any]:
     # 1. Checagem estrutural
     structure_res = check_project_structure(path)
 
-    # 2. Coleta texto completo (ignorando SPEC.md)
-    all_text = ""
+    # 2. Coleta texto do manuscrito (respeitando formato e ignorando meta-docs)
     if path.is_file():
         all_text = path.read_text(encoding="utf-8", errors="replace")
     else:
-        for f in path.rglob("*"):
-            if f.is_file() and f.suffix.lower() in {".tex", ".md", ".typ"} and f.name != "SPEC.md":
-                all_text += "\n" + f.read_text(encoding="utf-8", errors="replace")
+        chunks = []
+        for f in collect_manuscript_files(path):
+            try:
+                chunks.append(f.read_text(encoding="utf-8", errors="replace"))
+            except Exception:
+                continue
+        all_text = "\n".join(chunks)
 
-    # 3. Análise de tom científico
+    # 3. Análise de tom científico e auditoria de citações/referências
     tone_res = analyze_scientific_tone(all_text)
+    citations_res = audit_citations_and_references(path)
 
     # 4. Verifica se há manifesto SDD (abnt.spec.json) para auditoria determinística de objetivos
     project_dir = path if path.is_dir() else path.parent
@@ -279,19 +288,36 @@ def simulate_banca_examination(project_path: str) -> dict[str, Any]:
         has_concl = bool(re.search(r"(conclus[ãa]o|considera[çc][õo]es finais)", all_text, re.IGNORECASE))
         axes_scores["Alinhamento Tema-Objetivos-Conclusão"] = 85 if (has_obj and has_concl) else 50
 
+    # Extensão mínima para diferenciar manuscrito maduro de esqueleto/rascunho
+    is_short_doc = spec_audit is not None and spec_audit.document_type in {"artigo", "trabalho"}
+    min_words_expected = 150 if is_short_doc else 300
+    is_draft = len(all_text.split()) < min_words_expected
+
     # Eixo 2: Rigor e Replicabilidade Metodológica
     has_method = bool(re.search(r"metodologia|materiais e m[ée]todos", all_text, re.IGNORECASE))
-    axes_scores["Rigor e Replicabilidade Metodológica"] = 80 if has_method else 45
+    method_score = 80 if has_method else 45
+    if is_draft:
+        method_score = min(method_score, 60)
+    axes_scores["Rigor e Replicabilidade Metodológica"] = method_score
 
-    # Eixo 3: Fundamentação Teórica
+    # Eixo 3: Fundamentação Teórica (considera citações no texto, volume de referências e meta SDD)
     has_bib = bool(re.search(r"refer[êe]ncias|bibliography", all_text, re.IGNORECASE))
-    axes_scores["Fundamentação Teórica e Literatura"] = 90 if has_bib else 40
+    lit_score = 90 if has_bib else 40
+    min_refs_req = spec_audit.min_references_required if spec_audit is not None else 0
+    if citations_res.total_citations_in_text == 0:
+        lit_score = min(lit_score, 40)
+    if min_refs_req > 0 and citations_res.total_references_in_bib < min_refs_req:
+        ratio = citations_res.total_references_in_bib / min_refs_req
+        lit_score = min(lit_score, max(20, int(90 * ratio)))
+    if is_draft:
+        lit_score = min(lit_score, 65)
+    axes_scores["Fundamentação Teórica e Literatura"] = lit_score
 
     # Eixo 4: Normas ABNT
     axes_scores["Conformidade com Normas ABNT"] = structure_res.compliance_score
 
     # Eixo 5: Clareza e Redação Científica
-    axes_scores["Redação e Impessoalidade"] = tone_res.score
+    axes_scores["Redação e Impessoalidade"] = spec_audit.tone_score if spec_audit is not None else tone_res.score
 
     overall_grade = sum(axes_scores.values()) // len(axes_scores)
 
@@ -329,8 +355,19 @@ def simulate_banca_examination(project_path: str) -> dict[str, Any]:
                     },
                 )
 
-    veredito = "APROVADO COM DISTINÇÃO" if overall_grade >= 90 else (
-        "APROVADO COM RESSALVAS (REVISÃO NECESSÁRIA)" if overall_grade >= 70 else "NECESSITA REFORMULAÇÃO PROFUNDA"
+    has_sufficient_evidence = (
+        not is_draft
+        and citations_res.total_citations_in_text > 0
+        and (min_refs_req == 0 or citations_res.total_references_in_bib >= min_refs_req)
+    )
+    veredito = (
+        "APROVADO COM DISTINÇÃO"
+        if (overall_grade >= 90 and has_sufficient_evidence)
+        else (
+            "APROVADO COM RESSALVAS (REVISÃO NECESSÁRIA)"
+            if overall_grade >= 70
+            else "NECESSITA REFORMULAÇÃO PROFUNDA"
+        )
     )
 
     return {

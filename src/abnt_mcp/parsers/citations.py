@@ -162,51 +162,57 @@ def extract_citations_from_project(
     project_dir: Path
 ) -> tuple[dict[str, list[dict[str, str | int]]], list[dict[str, str | int]], list[dict[str, Any]]]:
     """
-    Varre todos os arquivos de texto (.tex, .md, .typ) do projeto e extrai citações,
+    Varre os arquivos do manuscrito (.tex, .md, .typ) do projeto e extrai citações,
     além de detectar violações de caixa alta e parênteses redundantes no Typst.
     """
+    from abnt_mcp.pillars.diagnostics import collect_manuscript_files
+
     citations_by_key: dict[str, list[dict[str, str | int]]] = {}
     all_uppercase_violations: list[dict[str, str | int]] = []
     all_redundant_parens_violations: list[dict[str, Any]] = []
 
-    file_extensions = {".tex", ".md", ".markdown", ".typ"}
+    target_files = collect_manuscript_files(project_dir)
 
-    for file_path in project_dir.rglob("*"):
-        if file_path.is_file() and file_path.suffix.lower() in file_extensions:
-            # Ignora pastas de cache ou build
-            if any(part.startswith(".") or part in {"build", "dist", ".venv", "node_modules"} for part in file_path.parts):
-                continue
+    for file_path in target_files:
+        if not file_path.is_file():
+            continue
+        try:
+            rel_parts = file_path.relative_to(project_dir).parts
+        except ValueError:
+            rel_parts = (file_path.name,)
+        if any(part.startswith(".") or part in {"build", "dist", ".venv", "node_modules"} for part in rel_parts):
+            continue
 
-            try:
-                content = file_path.read_text(encoding="utf-8", errors="replace")
-            except Exception:
-                continue
+        try:
+            content = file_path.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
 
-            # Extrai violações de caixa alta
-            file_violations = detect_uppercase_citations(content)
-            for v in file_violations:
-                v["file"] = file_path.name
-                all_uppercase_violations.append(v)
+        # Extrai violações de caixa alta
+        file_violations = detect_uppercase_citations(content)
+        for v in file_violations:
+            v["file"] = file_path.name
+            all_uppercase_violations.append(v)
 
-            # Extrai citações conforme a extensão
-            ext = file_path.suffix.lower()
-            if ext == ".tex":
-                items = extract_citations_from_latex(content)
-            elif ext in {".md", ".markdown"}:
-                items = extract_citations_from_markdown(content)
-            elif ext == ".typ":
-                items = extract_citations_from_typst(content)
-                # Detecta parênteses duplos em arquivos Typst
-                for rpv in detect_redundant_typst_citation_parens(content):
-                    rpv["file"] = file_path.name
-                    all_redundant_parens_violations.append(rpv)
-            else:
-                items = []
+        # Extrai citações conforme a extensão
+        ext = file_path.suffix.lower()
+        if ext == ".tex":
+            items = extract_citations_from_latex(content)
+        elif ext in {".md", ".markdown"}:
+            items = extract_citations_from_markdown(content)
+        elif ext == ".typ":
+            items = extract_citations_from_typst(content)
+            # Detecta parênteses duplos em arquivos Typst
+            for rpv in detect_redundant_typst_citation_parens(content):
+                rpv["file"] = file_path.name
+                all_redundant_parens_violations.append(rpv)
+        else:
+            items = []
 
-            for key, line in items:
-                citations_by_key.setdefault(key, []).append({
-                    "file": file_path.name,
-                    "line": line
-                })
+        for key, line in items:
+            citations_by_key.setdefault(key, []).append({
+                "file": file_path.name,
+                "line": line
+            })
 
     return citations_by_key, all_uppercase_violations, all_redundant_parens_violations

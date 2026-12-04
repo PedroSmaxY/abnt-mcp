@@ -94,6 +94,19 @@ def sanitize_bibtex_string(bib_content: str) -> tuple[str, list[str]]:
         content_utf8 = RE_MAI_WITH_DOT.sub("maio", content_utf8)
         warnings.append("Corrigido mês 'mai.' para 'maio' (sem ponto) conforme NBR 6023.")
 
+    # 2b. Envolve meses sem chaves (ex.: month=July vindo do Crossref) em chaves para compatibilidade com BibLaTeX/Typst
+    def _brace_bare_month(match: re.Match) -> str:
+        norm_m = normalize_abnt_month(match.group(2))
+        warnings.append(f"Mês sem chaves '{match.group(2)}' envolvido e normalizado para '{{{norm_m}}}'.")
+        return f"{match.group(1)}{{{norm_m}}}{match.group(3)}"
+
+    content_utf8 = re.sub(
+        r"(\bmonth\s*=\s*)([A-Za-zÀ-ÿ]+\.?)(\s*[,}\n])",
+        _brace_bare_month,
+        content_utf8,
+        flags=re.IGNORECASE,
+    )
+
     try:
         library = bibtexparser.parse_string(content_utf8)
     except Exception as exc:
@@ -102,6 +115,20 @@ def sanitize_bibtex_string(bib_content: str) -> tuple[str, list[str]]:
 
     for entry in library.entries:
         entry_type = entry.entry_type.lower()
+
+        # Normaliza chaves puramente numéricas (ex.: @book{2026, -> @book{oecd2026,)
+        if entry.key.isdigit():
+            raw_source = ""
+            for field_name in ("author", "editor", "publisher", "institution"):
+                if field_name in entry and str(entry[field_name]).strip():
+                    raw_source = str(entry[field_name]).strip()
+                    break
+            first_token = raw_source.split(",")[0].split()[0] if raw_source else "ref"
+            slug = re.sub(r"[^a-zA-Z]", "", first_token).lower() or "ref"
+            old_key = entry.key
+            entry.key = f"{slug}{old_key}"
+            warnings.append(f"[{old_key}] Chave puramente numérica normalizada para '{entry.key}'.")
+
         key = entry.key
 
         # Verifica campos obrigatórios

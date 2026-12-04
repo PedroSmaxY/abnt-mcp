@@ -10,6 +10,15 @@ O formato baseia-se em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0
 
 ## [Unreleased]
 
+### Corrigido
+- **Fluxo E2E do Zero (Scaffold → DOI → Compilação → Citações → Banca):**
+  - `validate_citations` (`parsers/citations.py`): corrigida filtragem de pastas ocultas para usar caminho relativo (`relative_to(project_dir)`) via `collect_manuscript_files`, garantindo leitura de `main.typ` e capítulos incluídos mesmo quando o projeto está sob um diretório oculto.
+  - `scaffold_academic_project` (`pillars/spec.py`): removida criação do arquivo órfão `capitulos/01-introducao.*` sem `#include` e exibido `course` na Capa e Folha de Rosto quando informado.
+  - `fetch_bibtex_by_doi` & `sanitize_bibtex_string` (`pillars/advisory.py`, `parsers/bibtex.py`): sanitização automática de BibTeX do Crossref envolvendo meses nus (`month=July` → `month = {jul.}`) e normalizando chaves puramente numéricas (`2026` → `<slug>2026`).
+  - `compile_tcc` / `parse_typst_error` (`pillars/compiler.py`): priorização de linhas `error:` sobre `warning:` e sugestão dedicada para erros de parsing BibLaTeX/BibTeX.
+  - `simulate_banca` (`pillars/advisory.py`): penalização proporcional de `Fundamentação Teórica e Literatura` e bloqueio de `"APROVADO COM DISTINÇÃO"` em esqueletos/rascunhos com referências abaixo da meta, `0` citações ou baixa extensão textual.
+  - `generate_academic_resumo` & `format_table` (`pillars/writing.py`): eliminação de conectivos duplicados e maiúsculas no meio da frase no resumo, e concordância correta `"no Quadro N"` em `format_table`.
+
 ---
 
 ## [0.5.1] - 2026-12-04

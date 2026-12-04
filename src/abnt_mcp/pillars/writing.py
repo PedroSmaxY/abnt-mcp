@@ -244,6 +244,20 @@ def format_reference_abnt(data: ReferenceInput) -> dict[str, Any]:
     }
 
 
+def _join_resumo_clause(prefix: str, raw_text: str, standalone_starts: tuple[str, ...]) -> str:
+    """Concatena prefixo fixo do resumo sem duplicar conectivos nem gerar maiúscula no meio da frase."""
+    clean = raw_text.strip().rstrip(".")
+    if not clean:
+        return ""
+    lower_clean = clean.lower()
+    if any(lower_clean.startswith(s) for s in standalone_starts):
+        return f"{clean[0].upper()}{clean[1:]}."
+    first_word = clean.split()[0].strip(".,;:?!()[]{}\"'")
+    is_acronym = len(first_word) >= 2 and first_word.isupper()
+    adjusted = clean if is_acronym else f"{clean[0].lower()}{clean[1:]}"
+    return f"{prefix} {adjusted}."
+
+
 def generate_abnt_resumo(
     context: str,
     objective: str,
@@ -262,21 +276,53 @@ def generate_abnt_resumo(
     """
     is_pt = language.lower() in {"pt", "pt-br", "portugues", "português"}
 
-    # Monta o corpo em parágrafo único
+    # Monta o corpo em parágrafo único sem duplicar conectivos nem gerar maiúsculas no meio da frase
     if is_pt:
         p1 = f"{context.strip().rstrip('.')}."
-        p2 = f"Este trabalho tem como objetivo {objective.strip().rstrip('.')}."
-        p3 = f"Para tanto, utilizou-se como metodologia {methodology.strip().rstrip('.')}."
-        p4 = f"Os resultados obtidos demonstram que {results.strip().rstrip('.')}."
-        p5 = f"Conclui-se que {conclusion.strip().rstrip('.')}."
+        p2 = _join_resumo_clause(
+            "Este trabalho tem como objetivo",
+            objective,
+            ("este trabalho", "o presente", "esta pesquisa", "este estudo", "objetiva-se", "busca-se", "propõe-se"),
+        )
+        p3 = _join_resumo_clause(
+            "Para tanto, utilizou-se como metodologia",
+            methodology,
+            ("para tanto", "adotou-se", "utilizou-se", "empregou-se", "a metodologia", "metodologicamente", "foi adotad"),
+        )
+        p4 = _join_resumo_clause(
+            "Os resultados obtidos demonstram que",
+            results,
+            ("os resultados", "verificou-se", "observou-se", "constatou-se", "evidenciou-se"),
+        )
+        p5 = _join_resumo_clause(
+            "Conclui-se que",
+            conclusion,
+            ("conclui-se", "constata-se", "em conclusão", "portanto"),
+        )
         header = "RESUMO"
         kw_prefix = "Palavras-chave:"
     else:
         p1 = f"{context.strip().rstrip('.')}."
-        p2 = f"The objective of this study is to {objective.strip().rstrip('.')}."
-        p3 = f"Regarding the methodology, {methodology.strip().rstrip('.')}."
-        p4 = f"The results indicate that {results.strip().rstrip('.')}."
-        p5 = f"In conclusion, {conclusion.strip().rstrip('.')}."
+        p2 = _join_resumo_clause(
+            "The objective of this study is to",
+            objective,
+            ("this study", "this work", "this paper", "the objective"),
+        )
+        p3 = _join_resumo_clause(
+            "Regarding the methodology,",
+            methodology,
+            ("regarding the methodology", "the methodology", "we adopted", "a methodology"),
+        )
+        p4 = _join_resumo_clause(
+            "The results indicate that",
+            results,
+            ("the results", "results show", "results indicate"),
+        )
+        p5 = _join_resumo_clause(
+            "In conclusion,",
+            conclusion,
+            ("in conclusion", "it is concluded", "this study concludes"),
+        )
         header = "ABSTRACT"
         kw_prefix = "Keywords:"
 
@@ -453,7 +499,7 @@ def format_table_abnt(
     type_name = "Tabela" if is_table else "Quadro"
     top_label = f"{type_name} {table_number} – {title.strip()}"
     source_label = f"Fonte: {effective_source}"
-    text_call = f"Como indicado na {type_name} {table_number}, ..."
+    text_call = f"Como indicado {'na' if is_table else 'no'} {type_name} {table_number}, ..."
 
     # 1. Markdown
     header_line = "| " + " | ".join(headers) + " |"
