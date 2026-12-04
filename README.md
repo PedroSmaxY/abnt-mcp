@@ -29,19 +29,18 @@ O **ABNT Copilot MCP** (`abnt-mcp`) implementa uma camada de infraestrutura via 
 
 ## Sumário
 
-### Neste README
-- [1. Apresentação e Justificativa Científica](#1-apresentação-e-justificativa-científica)
-- [Como Instalar](#como-instalar)
-- [Contribuidores](#contribuidores)
-
-### Documentação Completa (`docs/`)
-- [Marco Regulatório e Normas Contempladas](docs/marco-regulatorio.md) — Normas ABNT (14724, 14724 Enxuto, 6022, 10520:2023, 6023:2018, 6024, 6027, 6028) e IBGE (1993)
-- [Arquitetura dos Pilares e Motor SDD](docs/arquitetura.md) — Pilares 1–4 e Spec-Driven Development (`abnt.spec.json`)
-- [Especificação Técnica das Interfaces MCP](docs/interfaces-mcp.md) — 19 ferramentas (`@mcp.tool`), 3 prompts (`@mcp.prompt`) e 8 recursos (`@mcp.resource`)
-- [Configuração nos Ambientes de Pesquisa](docs/ambientes-pesquisa.md) — Claude Desktop, Cursor IDE e Google Antigravity / Gemini CLI
-- [Garantia de Qualidade, Cobertura e CI/CD](docs/qualidade-testes.md) — Suíte `pytest`, cobertura por módulo e esteira GitHub Actions
-- [Como Citar este Projeto](docs/como-citar.md) — Referência ABNT NBR 6023:2018 e entrada BibTeX
-- [Governança SDD, Licença e Contribuições](docs/governanca.md) — Licença MIT, [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md) e [`specs/`](specs/)
+| Tópico | Descrição |
+| :--- | :--- |
+| [1. Apresentação e Justificativa Científica](#1-apresentação-e-justificativa-científica) | Visão geral, problema resolvido e propósito do servidor MCP |
+| [2. Marco Regulatório e Normas Contempladas](docs/marco-regulatorio.md) | Normas ABNT (`14724`, `14724 Enxuto`, `6022`, `10520:2023`, `6023:2018`, `6024`, `6027`, `6028`) e IBGE (`1993`) |
+| [3. Arquitetura dos Pilares e Motor SDD](docs/arquitetura.md) | Pilares 1–4 e Spec-Driven Development (`abnt.spec.json`) |
+| [4. Especificação Técnica das Interfaces MCP](docs/interfaces-mcp.md) | 19 ferramentas (`@mcp.tool`), 3 prompts (`@mcp.prompt`) e 8 recursos (`@mcp.resource`) |
+| [5. Como Instalar](#como-instalar) | Execução instantânea com `uvx` e instalação via `uv` ou `pip` |
+| [6. Configuração nos Ambientes de Pesquisa](docs/ambientes-pesquisa.md) | Claude Desktop, Cursor IDE e Google Antigravity / Gemini CLI |
+| [7. Garantia de Qualidade, Cobertura e CI/CD](docs/qualidade-testes.md) | Suíte `pytest`, cobertura por módulo e esteira GitHub Actions |
+| [8. Como Citar este Projeto](docs/como-citar.md) | Referência ABNT NBR 6023:2018 e entrada BibTeX |
+| [9. Governança SDD, Licença e Contribuições](docs/governanca.md) | Licença MIT, [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md) e [`specs/`](specs/) |
+| [10. Contribuidores](#contribuidores) | Painel automático de colaboradores via Pull Requests |
 
 ---
 
