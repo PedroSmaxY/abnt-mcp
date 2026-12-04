@@ -10,6 +10,10 @@ O formato baseia-se em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0
 
 ## [Unreleased]
 
+---
+
+## [0.5.1] - 2026-12-04
+
 ### Corrigido
 - **Polimento da Heurística de Tom (`pillars/diagnostics.py`, `pillars/spec.py`):**
   - Ignorada a titulação acadêmica `Me.` (Mestre) na detecção do pronome `'me'` e suprimidos elementos pré-textuais anteriores a `Resumo`/`Introdução` (incluindo Capa, Folha de Rosto, Folha de Aprovação e Dedicatória sem título explícito).
