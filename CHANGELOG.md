@@ -10,6 +10,12 @@ O formato baseia-se em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0
 
 ## [Unreleased]
 
+### Corrigido
+- **Polimento da Heurística de Tom (`pillars/diagnostics.py`, `pillars/spec.py`):**
+  - Ignorada a titulação acadêmica `Me.` (Mestre) na detecção do pronome `'me'` e suprimidos elementos pré-textuais anteriores a `Resumo`/`Introdução` (incluindo Capa, Folha de Rosto, Folha de Aprovação e Dedicatória sem título explícito).
+  - Desambiguados nomes próprios compostos capitalizados (`Meu Dinheiro`, `Minha Conta`) e o substantivo `"nós"` em estruturas de dados/XML/grafos (`extraindo nós STMTTRN`, `os nós`).
+  - Calibrado `ungrounded_paragraph` para ignorar evidência interna (`Figura X`, `Quadro X`, `Tabela X`, métricas empíricas) e roteiros de abertura de capítulo (`Neste capítulo detalham-se...`), com peso `-3` e teto `-25` via `compute_tone_score`.
+
 ---
 
 ## [0.5.0] - 2026-12-04

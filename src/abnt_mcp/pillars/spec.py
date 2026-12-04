@@ -35,6 +35,7 @@ from abnt_mcp.pillars.diagnostics import (
     analyze_scientific_tone,
     audit_project_illustrations_and_tables,
     collect_manuscript_files,
+    compute_tone_score,
 )
 
 
@@ -1356,11 +1357,12 @@ def audit_project_against_spec(
             mf_tone = analyze_scientific_tone(mf_text, file_path=rel_mf)
             tone_diagnostics_acc.extend(mf_tone.diagnostics)
             tone_issues_count += mf_tone.issues_count
-        agg_tone_score = max(10, 100 - tone_issues_count * 7)
+        agg_tone_score = compute_tone_score(tone_diagnostics_acc)
+        non_ungrounded = sum(1 for d in tone_diagnostics_acc if d.rule_id != "HEURISTIC-TONE-UNGROUNDED_PARAGRAPH")
         tone_res = analyze_scientific_tone("", file_path=None)
         tone_res.score = agg_tone_score
         tone_res.issues_count = tone_issues_count
-        tone_res.is_acceptable = agg_tone_score >= 75 and tone_issues_count <= 3
+        tone_res.is_acceptable = agg_tone_score >= 75 and non_ungrounded <= 3
         tone_res.diagnostics = tone_diagnostics_acc
 
     body_text, conclusion_text = _split_body_and_conclusion(full_text)
