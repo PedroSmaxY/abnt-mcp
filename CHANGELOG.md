@@ -10,6 +10,10 @@ O formato baseia-se em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0
 
 ## [Unreleased]
 
+---
+
+## [0.5.2] - 2026-12-04
+
 ### Corrigido
 - **Fluxo E2E do Zero (Scaffold → DOI → Compilação → Citações → Banca):**
   - `validate_citations` (`parsers/citations.py`): corrigida filtragem de pastas ocultas para usar caminho relativo (`relative_to(project_dir)`) via `collect_manuscript_files`, garantindo leitura de `main.typ` e capítulos incluídos mesmo quando o projeto está sob um diretório oculto.
