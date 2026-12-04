@@ -6,8 +6,8 @@
 [![FastMCP](https://img.shields.io/badge/FastMCP-4.2.7-green)](https://gofastmcp.com)
 [![ABNT Standard](https://img.shields.io/badge/ABNT-NBR%2014724%20%7C%2010520%20%7C%206023%20%7C%206022-darkred)](https://www.abnt.org.br/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-purple.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-83%20passed-brightgreen)](tests/)
-[![Coverage](https://img.shields.io/badge/coverage-87%25-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-91%20passed-brightgreen)](tests/)
+[![Coverage](https://img.shields.io/badge/coverage-88%25-brightgreen)](tests/)
 [![CI/CD](https://github.com/PedroSmaxY/abnt-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/PedroSmaxY/abnt-mcp/actions/workflows/ci.yml)
 
 ---
