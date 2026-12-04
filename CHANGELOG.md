@@ -10,6 +10,12 @@ O formato baseia-se em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0
 
 ## [Unreleased]
 
+### Adicionado
+- **Suporte a Trabalhos Acadêmicos Enxutos (`document_type="trabalho"`, padrão `ABNT_14724_ENXUTO`) e Regra `NBR14724-R05` (`specs/`, `config.py`, `models.py`, `pillars/diagnostics.py`, `pillars/spec.py`, `server.py`):**
+  - Adicionado novo perfil `ABNT_14724_ENXUTO` e `document_type="trabalho"` permitindo gerar e validar trabalhos acadêmicos menores com **apenas** Capa, Folha de Rosto, Sumário, Introdução, Desenvolvimento, Conclusão e Referências.
+  - Dispensada a obrigatoriedade de Resumo, Abstract, Folha de Aprovação, listas pré-textuais opcionais e matriz de objetivos específicos (`OBJ-XX`) para documentos do tipo `"trabalho"`, preservando integralmente o rigor existente para `tcc`, `dissertacao`, `tese` e `artigo`.
+  - Adicionados templates enxutos em Typst, LaTeX e Markdown no `scaffold_academic_project` e suíte de testes dedicada em `tests/test_trabalho_enxuto.py`.
+
 ---
 
 ## [0.4.0] - 2026-10-26

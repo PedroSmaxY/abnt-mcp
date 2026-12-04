@@ -51,6 +51,12 @@ DEFAULT_PLANNED_CHAPTERS_ARTIGO: list[dict[str, Any]] = [
     {"number": "4", "title": "Considerações Finais", "min_words": 100, "min_citations": 0},
 ]
 
+DEFAULT_PLANNED_CHAPTERS_TRABALHO: list[dict[str, Any]] = [
+    {"number": "1", "title": "Introdução", "min_words": 100, "min_citations": 0},
+    {"number": "2", "title": "Desenvolvimento", "min_words": 200, "min_citations": 1},
+    {"number": "3", "title": "Conclusão", "min_words": 100, "min_citations": 0},
+]
+
 
 def render_spec_markdown(spec: ResearchSpec) -> str:
     """Renderiza uma visualização Markdown legível (`SPEC.md`) a partir de `ResearchSpec`."""
@@ -69,29 +75,41 @@ def render_spec_markdown(spec: ResearchSpec) -> str:
         f"- **Meta Mínima de Referências (`.bib`):** {spec.profile.min_references}",
         f"- **Meta de Rigor Científico:** {spec.profile.min_scientific_tone_score}/100",
         "",
-        "---",
-        "",
-        "## 1. Matriz Científica",
-        "",
-        "### 1.1 Problema de Pesquisa",
-        f"> {spec.research_problem}",
-        "",
-        "### 1.2 Objetivo Geral",
-        f"{spec.general_objective}",
-        "",
-        "### 1.3 Síntese Metodológica",
-        f"{spec.methodology_summary}",
-        "",
-        "### 1.4 Objetivos Específicos Rastreáveis",
-        "",
-        "| ID | Objetivo Específico | Palavras-Chave de Validação | Seção Alvo |",
-        "| :--- | :--- | :--- | :--- |",
     ]
 
-    for obj in spec.specific_objectives:
-        kw_str = ", ".join(f"`{k}`" for k in obj.keywords) if obj.keywords else "*Auto-extraídas*"
-        sec_str = obj.target_section or "Desenvolvimento"
-        lines.append(f"| `{obj.id}` | {obj.description} | {kw_str} | {sec_str} |")
+    if spec.specific_objectives:
+        lines.extend([
+            "---",
+            "",
+            "## 1. Matriz Científica",
+            "",
+            "### 1.1 Problema de Pesquisa",
+            f"> {spec.research_problem or 'Não aplicável'}",
+            "",
+            "### 1.2 Objetivo Geral",
+            f"{spec.general_objective or 'Não aplicável'}",
+            "",
+            "### 1.3 Síntese Metodológica",
+            f"{spec.methodology_summary or 'Não aplicável'}",
+            "",
+            "### 1.4 Objetivos Específicos Rastreáveis",
+            "",
+            "| ID | Objetivo Específico | Palavras-Chave de Validação | Seção Alvo |",
+            "| :--- | :--- | :--- | :--- |",
+        ])
+
+        for obj in spec.specific_objectives:
+            kw_str = ", ".join(f"`{k}`" for k in obj.keywords) if obj.keywords else "*Auto-extraídas*"
+            sec_str = obj.target_section or "Desenvolvimento"
+            lines.append(f"| `{obj.id}` | {obj.description} | {kw_str} | {sec_str} |")
+    else:
+        lines.extend([
+            "---",
+            "",
+            "## 1. Escopo do Trabalho Enxuto",
+            "",
+            "*Matriz de objetivos gerais/específicos dispensada para trabalho acadêmico enxuto (`ABNT_14724_ENXUTO`).*",
+        ])
 
     lines.extend([
         "",
@@ -113,11 +131,11 @@ def render_spec_markdown(spec: ResearchSpec) -> str:
 def init_project_spec(
     project_path: str | Path,
     title: str,
-    research_problem: str,
-    general_objective: str,
-    specific_objectives: list[dict[str, Any]],
-    methodology_summary: str,
-    document_type: Literal["tcc", "dissertacao", "tese", "artigo"] = "tcc",
+    research_problem: str = "",
+    general_objective: str = "",
+    specific_objectives: list[dict[str, Any]] | None = None,
+    methodology_summary: str = "",
+    document_type: Literal["tcc", "dissertacao", "tese", "artigo", "trabalho"] = "tcc",
     author: str | None = None,
     institution: str | None = None,
     course: str | None = None,
@@ -160,17 +178,26 @@ def init_project_spec(
         has_cover_logo = True
         effective_logo_path = f"figuras/{dest_logo.name}"
 
-    standard: Literal["ABNT_14724", "ABNT_6022"] = (
-        "ABNT_6022" if document_type == "artigo" else "ABNT_14724"
-    )
-    effective_min_refs = (
-        min_references
-        if min_references is not None
-        else (5 if document_type == "artigo" else 15)
-    )
+    if document_type == "artigo":
+        standard: Literal["ABNT_14724", "ABNT_6022", "ABNT_14724_ENXUTO"] = "ABNT_6022"
+        default_refs = 5
+    elif document_type == "trabalho":
+        standard = "ABNT_14724_ENXUTO"
+        default_refs = 3
+    else:
+        standard = "ABNT_14724"
+        default_refs = 15
+
+    effective_min_refs = min_references if min_references is not None else default_refs
+
+    raw_objectives = specific_objectives or []
+    if document_type != "trabalho" and not raw_objectives:
+        raise ValueError(
+            f"specific_objectives é obrigatório para document_type='{document_type}'."
+        )
 
     parsed_objectives: list[SpecificObjective] = []
-    for idx, raw_obj in enumerate(specific_objectives, start=1):
+    for idx, raw_obj in enumerate(raw_objectives, start=1):
         obj_id = raw_obj.get("id") or f"OBJ-{idx:02d}"
         desc = raw_obj.get("description", "").strip()
         kws = raw_obj.get("keywords") or _extract_candidate_keywords(desc)
@@ -193,6 +220,10 @@ def init_project_spec(
         raw_chapters = planned_chapters
     elif document_type == "artigo":
         raw_chapters = [dict(c) for c in DEFAULT_PLANNED_CHAPTERS_ARTIGO]
+    elif document_type == "trabalho":
+        raw_chapters = [dict(c) for c in DEFAULT_PLANNED_CHAPTERS_TRABALHO]
+        if raw_chapters and raw_chapters[-1]["number"] == "3":
+            raw_chapters[-1]["title"] = effective_conclusion_label
     else:
         raw_chapters = [dict(c) for c in DEFAULT_PLANNED_CHAPTERS_TCC]
         if raw_chapters and raw_chapters[-1]["number"] == "5":
@@ -565,30 +596,135 @@ Agradeço à {inst}, ao(à) orientador(a) {advisor} e aos demais colaboradores d
     return pre_str, post_str
 
 
+def _is_compact_work(spec: ResearchSpec) -> bool:
+    """Indica se o manifesto segue o perfil enxuto de trabalho acadêmico."""
+    return spec.profile.document_type == "trabalho" or spec.profile.standard == "ABNT_14724_ENXUTO"
+
+
 def _render_scaffolded_typst(spec: ResearchSpec) -> str:
     """Gera um manuscrito Typst completo e compilável customizado com o perfil institucional e SDD."""
     year = get_current_year()
+    compact = _is_compact_work(spec)
     header_lines = spec.profile.cover_header_lines or [
         spec.profile.institution or "UNIVERSIDADE FEDERAL",
-        spec.profile.course or "CURSO DE GRADUAÇÃO",
+        spec.profile.course or ("DISCIPLINA / CURSO" if compact else "CURSO DE GRADUAÇÃO"),
     ]
     header_typst = "\n  \n  ".join(f"*{ln.upper()}*" for ln in header_lines)
     logo_block = ""
     if spec.profile.has_cover_logo and spec.profile.cover_logo_path:
         logo_block = f'  #image("{spec.profile.cover_logo_path}", width: 3cm)\n  #v(0.5cm)\n'
 
-    preamble = spec.profile.preamble_text or (
-        f"Trabalho de Conclusão de Curso apresentado à {spec.profile.institution or 'Instituição'} "
-        "como requisito parcial para obtenção do título acadêmico."
-    )
-    advisor_line = f"Orientador(a): {spec.profile.advisor}" if spec.profile.advisor else "Orientador(a): Prof. Dr. Nome do Orientador"
+    inst_name = spec.profile.institution or "Instituição"
+    if compact:
+        default_preamble = (
+            f"Trabalho acadêmico apresentado à {inst_name} como requisito parcial de avaliação."
+        )
+        advisor_line = f"Professor(a): {spec.profile.advisor}" if spec.profile.advisor else ""
+    else:
+        default_preamble = (
+            f"Trabalho de Conclusão de Curso apresentado à {inst_name} "
+            "como requisito parcial para obtenção do título acadêmico."
+        )
+        advisor_line = (
+            f"Orientador(a): {spec.profile.advisor}"
+            if spec.profile.advisor
+            else "Orientador(a): Prof. Dr. Nome do Orientador"
+        )
+
+    preamble = spec.profile.preamble_text or default_preamble
+    advisor_block = f"\n        \n        {advisor_line}" if advisor_line else ""
     concl_title = spec.profile.conclusion_label.upper()
     city_line = (spec.profile.city or "CIDADE - UF").upper()
-    pre_resumo_block, post_abstract_block = _render_dynamic_pre_textual("typst", spec)
+    pre_resumo_block, post_abstract_block = ("", "") if compact else _render_dynamic_pre_textual("typst", spec)
+
+    if compact:
+        middle_pre_textual = ""
+        textual_body = f"""= INTRODUÇÃO
+Contextualização do tema e escopo do trabalho. Segundo @silva2023, a clareza estrutural favorece a comunicação acadêmica.
+
+= DESENVOLVIMENTO
+Apresentação da fundamentação, procedimentos técnicos e análise dos resultados obtidos no trabalho.
+
+= {concl_title}
+Síntese dos principais resultados e considerações finais sobre a atividade desenvolvida."""
+    else:
+        middle_pre_textual = f"""{pre_resumo_block}
+// --- RESUMO (NBR 6028:2021) ---
+#align(center)[*RESUMO*]
+#v(1cm)
+#block[
+  #set par(first-line-indent: 0cm, leading: 0.49em, justify: true)
+  {spec.general_objective} A metodologia adotada consiste em: {spec.methodology_summary} Conclui-se que a estrutura orientada a especificações assegura rastreabilidade normativa e metodológica.
+
+  #v(0.5cm)
+  *Palavras-chave:* ABNT; pesquisa científica; metodologia; especificação.
+]
+#pagebreak()
+
+// --- ABSTRACT ---
+#align(center)[*ABSTRACT*]
+#v(1cm)
+#block[
+  #set par(first-line-indent: 0cm, leading: 0.49em, justify: true)
+  This academic work investigates the proposed research problem through a spec-driven methodology. Results demonstrate compliance with technical standards.
+
+  #v(0.5cm)
+  *Keywords:* ABNT; scientific research; methodology; specification.
+]
+#pagebreak()
+{post_abstract_block}
+// --- LISTAS PRÉ-TEXTUAIS REATIVAS (NBR 14724) ---
+// Materializam-se automaticamente apenas se houver figuras, tabelas ou quadros no documento.
+#context {{
+  let figs = query(figure.where(kind: image))
+  if figs.len() > 0 {{
+    align(center)[*LISTA DE ILUSTRAÇÕES*]
+    v(1cm)
+    outline(title: none, target: figure.where(kind: image))
+    pagebreak()
+  }}
+}}
+
+#context {{
+  let tabs = query(figure.where(kind: table))
+  if tabs.len() > 0 {{
+    align(center)[*LISTA DE TABELAS*]
+    v(1cm)
+    outline(title: none, target: figure.where(kind: table))
+    pagebreak()
+  }}
+}}
+
+#context {{
+  let quadros = query(figure.where(kind: "quadro"))
+  if quadros.len() > 0 {{
+    align(center)[*LISTA DE QUADROS*]
+    v(1cm)
+    outline(title: none, target: figure.where(kind: "quadro"))
+    pagebreak()
+  }}
+}}
+"""
+        obj_ids = ", ".join(o.id for o in spec.specific_objectives)
+        obj_kws = ", ".join(k for o in spec.specific_objectives for k in o.keywords[:2])
+        textual_body = f"""= INTRODUÇÃO
+{spec.research_problem} O objetivo geral deste estudo consiste em: {spec.general_objective} Segundo @silva2023, a padronização normativa eleva a qualidade da comunicação científica.
+
+= FUNDAMENTAÇÃO TEÓRICA
+Desenvolvimento do referencial teórico vinculado aos objetivos específicos ({obj_ids}) conforme @silva2023.
+
+= METODOLOGIA
+{spec.methodology_summary}
+
+= RESULTADOS E DISCUSSÃO
+Apresentação e discussão analítica dos resultados alcançados em relação aos termos-chave ({obj_kws}).
+
+= {concl_title}
+Retomada dos objetivos específicos ({obj_kws}) demonstrando o atendimento integral da especificação científica."""
 
     return f"""// =========================================================================
 // PROJETO ACADÊMICO ABNT (NBR 14724 / NBR 10520:2023 / NBR 6023:2018)
-// Gerado via scaffold_academic_project (SDD)
+// Gerado via scaffold_academic_project ({'ABNT_14724_ENXUTO' if compact else 'SDD'})
 // =========================================================================
 
 #set document(title: "{spec.title}", author: "{spec.author or 'Autor'}")
@@ -663,9 +799,7 @@ def _render_scaffolded_typst(spec: ResearchSpec) -> str:
     #block(width: 8cm)[
       #set par(leading: 0.49em, first-line-indent: 0cm)
       #text(size: 10pt)[
-        {preamble}
-        
-        {advisor_line}
+        {preamble}{advisor_block}
       ]
     ]
   ]
@@ -675,63 +809,7 @@ def _render_scaffolded_typst(spec: ResearchSpec) -> str:
   *{year}*
 ]
 #pagebreak()
-{pre_resumo_block}
-// --- RESUMO (NBR 6028:2021) ---
-#align(center)[*RESUMO*]
-#v(1cm)
-#block[
-  #set par(first-line-indent: 0cm, leading: 0.49em, justify: true)
-  {spec.general_objective} A metodologia adotada consiste em: {spec.methodology_summary} Conclui-se que a estrutura orientada a especificações assegura rastreabilidade normativa e metodológica.
-
-  #v(0.5cm)
-  *Palavras-chave:* ABNT; pesquisa científica; metodologia; especificação.
-]
-#pagebreak()
-
-// --- ABSTRACT ---
-#align(center)[*ABSTRACT*]
-#v(1cm)
-#block[
-  #set par(first-line-indent: 0cm, leading: 0.49em, justify: true)
-  This academic work investigates the proposed research problem through a spec-driven methodology. Results demonstrate compliance with technical standards.
-
-  #v(0.5cm)
-  *Keywords:* ABNT; scientific research; methodology; specification.
-]
-#pagebreak()
-{post_abstract_block}
-// --- LISTAS PRÉ-TEXTUAIS REATIVAS (NBR 14724) ---
-// Materializam-se automaticamente apenas se houver figuras, tabelas ou quadros no documento.
-#context {{
-  let figs = query(figure.where(kind: image))
-  if figs.len() > 0 {{
-    align(center)[*LISTA DE ILUSTRAÇÕES*]
-    v(1cm)
-    outline(title: none, target: figure.where(kind: image))
-    pagebreak()
-  }}
-}}
-
-#context {{
-  let tabs = query(figure.where(kind: table))
-  if tabs.len() > 0 {{
-    align(center)[*LISTA DE TABELAS*]
-    v(1cm)
-    outline(title: none, target: figure.where(kind: table))
-    pagebreak()
-  }}
-}}
-
-#context {{
-  let quadros = query(figure.where(kind: "quadro"))
-  if quadros.len() > 0 {{
-    align(center)[*LISTA DE QUADROS*]
-    v(1cm)
-    outline(title: none, target: figure.where(kind: "quadro"))
-    pagebreak()
-  }}
-}}
-
+{middle_pre_textual}
 // --- SUMÁRIO (NBR 6027:2012) ---
 #align(center)[*SUMÁRIO*]
 #v(1cm)
@@ -745,20 +823,7 @@ def _render_scaffolded_typst(spec: ResearchSpec) -> str:
   header: align(right, context counter(page).display("1"))
 )
 
-= INTRODUÇÃO
-{spec.research_problem} O objetivo geral deste estudo consiste em: {spec.general_objective} Segundo @silva2023, a padronização normativa eleva a qualidade da comunicação científica.
-
-= FUNDAMENTAÇÃO TEÓRICA
-Desenvolvimento do referencial teórico vinculado aos objetivos específicos ({', '.join(o.id for o in spec.specific_objectives)}) conforme @silva2023.
-
-= METODOLOGIA
-{spec.methodology_summary}
-
-= RESULTADOS E DISCUSSÃO
-Apresentação e discussão analítica dos resultados alcançados em relação aos termos-chave ({', '.join(k for o in spec.specific_objectives for k in o.keywords[:2])}).
-
-= {concl_title}
-Retomada dos objetivos específicos ({', '.join(k for o in spec.specific_objectives for k in o.keywords[:2])}) demonstrando o atendimento integral da especificação científica.
+{textual_body}
 
 // =========================================================================
 // ELEMENTOS PÓS-TEXTUAIS (NBR 6023:2018)
@@ -771,39 +836,38 @@ Retomada dos objetivos específicos ({', '.join(k for o in spec.specific_objecti
 def _render_scaffolded_latex(spec: ResearchSpec) -> str:
     """Gera um manuscrito LaTeX (abnTeX2) customizado com o perfil institucional e SDD."""
     year = get_current_year()
+    compact = _is_compact_work(spec)
     inst = spec.profile.institution or "UNIVERSIDADE FEDERAL"
-    advisor = spec.profile.advisor or "Prof. Dr. Nome do Orientador"
-    preamble = spec.profile.preamble_text or (
-        f"Trabalho de Conclusão de Curso apresentado à {inst} como requisito parcial para obtenção do grau acadêmico."
+    advisor = spec.profile.advisor or ("Prof. Dr. Nome do Professor" if compact else "Prof. Dr. Nome do Orientador")
+    default_preamble = (
+        f"Trabalho acadêmico apresentado à {inst} como requisito parcial de avaliação."
+        if compact
+        else f"Trabalho de Conclusão de Curso apresentado à {inst} como requisito parcial para obtenção do grau acadêmico."
     )
+    preamble = spec.profile.preamble_text or default_preamble
     logo_cmd = ""
     if spec.profile.has_cover_logo and spec.profile.cover_logo_path:
         logo_cmd = f"% Logotipo Institucional na Capa\n% \\includegraphics[width=3cm]{{{spec.profile.cover_logo_path}}}\n"
 
     concl_title = spec.profile.conclusion_label
-    pre_resumo_block, post_abstract_block = _render_dynamic_pre_textual("latex", spec)
+    pre_resumo_block, post_abstract_block = ("", "") if compact else _render_dynamic_pre_textual("latex", spec)
+    tipo_trabalho = "Trabalho Acadêmico" if compact else "Trabalho de Conclusão de Curso"
+    orientador_cmd = f"\\orientador{{{advisor}}}\n" if (not compact or spec.profile.advisor) else ""
 
-    return f"""\\documentclass[12pt,openright,oneside,a4paper,english,brazil]{{abntex2}}
-\\usepackage[utf8]{{inputenc}}
-\\usepackage[T1]{{fontenc}}
-\\usepackage{{graphicx}}
-\\usepackage{{booktabs}}
-\\usepackage[brazilian,hyperpageref]{{backref}}
-\\usepackage[alf]{{abntex2cite}}
+    if compact:
+        resumo_blocks = ""
+        chapters_block = f"""\\chapter{{Introdução}}
+Contextualização do tema e escopo do trabalho. Conforme \\cite{{silva2023}}, a clareza estrutural fortalece a comunicação acadêmica.
 
-{logo_cmd}\\titulo{{{spec.title}}}
-\\autor{{{spec.author or 'Autor do Trabalho'}}}
-\\local{{{spec.profile.city or 'Cidade - UF'}}}
-\\data{{{year}}}
-\\orientador{{{advisor}}}
-\\instituicao{{{inst}}}
-\\tipotrabalho{{Trabalho de Conclusão de Curso}}
-\\preambulo{{{preamble}}}
+\\chapter{{Desenvolvimento}}
+Apresentação da fundamentação, procedimentos técnicos e análise dos resultados obtidos no trabalho.
 
-\\begin{{document}}
-\\imprimircapa
-\\imprimirfolhaderosto*
-{pre_resumo_block}
+\\chapter{{{concl_title}}}
+Síntese conclusiva dos resultados obtidos na atividade desenvolvida."""
+    else:
+        obj_ids = ", ".join(o.id for o in spec.specific_objectives)
+        obj_kws = ", ".join(k for o in spec.specific_objectives for k in o.keywords[:2])
+        resumo_blocks = f"""{pre_resumo_block}
 \\begin{{resumo}}
 {spec.general_objective} Metodologia: {spec.methodology_summary}
 
@@ -821,7 +885,42 @@ This study addresses the research problem using a spec-driven academic methodolo
 \\textbf{{Keywords}}: ABNT; scientific research; specification.
 \\end{{otherlanguage*}}
 \\end{{resumo}}
-{post_abstract_block}
+{post_abstract_block}"""
+        chapters_block = f"""\\chapter{{Introdução}}
+{spec.research_problem} Objetivo geral: {spec.general_objective} Conforme \\cite{{silva2023}}, o rigor normativo fortalece a produção científica.
+
+\\chapter{{Fundamentação Teórica}}
+Discussão teórica dos objetivos ({obj_ids}) segundo \\citeonline{{silva2023}}.
+
+\\chapter{{Metodologia}}
+{spec.methodology_summary}
+
+\\chapter{{Resultados e Discussão}}
+Análise empírica contemplando os conceitos ({obj_kws}).
+
+\\chapter{{{concl_title}}}
+Síntese conclusiva respondendo aos objetivos específicos ({obj_kws})."""
+
+    return f"""\\documentclass[12pt,openright,oneside,a4paper,english,brazil]{{abntex2}}
+\\usepackage[utf8]{{inputenc}}
+\\usepackage[T1]{{fontenc}}
+\\usepackage{{graphicx}}
+\\usepackage{{booktabs}}
+\\usepackage[brazilian,hyperpageref]{{backref}}
+\\usepackage[alf]{{abntex2cite}}
+
+{logo_cmd}\\titulo{{{spec.title}}}
+\\autor{{{spec.author or 'Autor do Trabalho'}}}
+\\local{{{spec.profile.city or 'Cidade - UF'}}}
+\\data{{{year}}}
+{orientador_cmd}\\instituicao{{{inst}}}
+\\tipotrabalho{{{tipo_trabalho}}}
+\\preambulo{{{preamble}}}
+
+\\begin{{document}}
+\\imprimircapa
+\\imprimirfolhaderosto*
+{resumo_blocks}
 \\pdfbookmark[0]{{\\contentsname}}{{toc}}
 \\tableofcontents*
 \\cleardoublepage
@@ -829,20 +928,7 @@ This study addresses the research problem using a spec-driven academic methodolo
 \\textual
 \\pagestyle{{simple}}
 
-\\chapter{{Introdução}}
-{spec.research_problem} Objetivo geral: {spec.general_objective} Conforme \\cite{{silva2023}}, o rigor normativo fortalece a produção científica.
-
-\\chapter{{Fundamentação Teórica}}
-Discussão teórica dos objetivos ({', '.join(o.id for o in spec.specific_objectives)}) segundo \\citeonline{{silva2023}}.
-
-\\chapter{{Metodologia}}
-{spec.methodology_summary}
-
-\\chapter{{Resultados e Discussão}}
-Análise empírica contemplando os conceitos ({', '.join(k for o in spec.specific_objectives for k in o.keywords[:2])}).
-
-\\chapter{{{concl_title}}}
-Síntese conclusiva respondendo aos objetivos específicos ({', '.join(k for o in spec.specific_objectives for k in o.keywords[:2])}).
+{chapters_block}
 
 \\postextual
 \\bibliography{{referencias}}
@@ -853,16 +939,84 @@ Síntese conclusiva respondendo aos objetivos específicos ({', '.join(k for o i
 def _render_scaffolded_markdown(spec: ResearchSpec) -> str:
     """Gera um manuscrito Markdown (Pandoc) customizado com o perfil institucional e SDD."""
     year = get_current_year()
+    compact = _is_compact_work(spec)
     inst = spec.profile.institution or "UNIVERSIDADE FEDERAL"
-    advisor = spec.profile.advisor or "Prof. Dr. Nome do Orientador"
-    preamble = spec.profile.preamble_text or (
-        f"Trabalho de Conclusão de Curso apresentado à {inst} como requisito parcial para obtenção do título acadêmico."
+    advisor = spec.profile.advisor or ("Prof. Dr. Nome do Professor" if compact else "Prof. Dr. Nome do Orientador")
+    default_preamble = (
+        f"Trabalho acadêmico apresentado à {inst} como requisito parcial de avaliação."
+        if compact
+        else f"Trabalho de Conclusão de Curso apresentado à {inst} como requisito parcial para obtenção do título acadêmico."
     )
+    preamble = spec.profile.preamble_text or default_preamble
     logo_md = ""
     if spec.profile.has_cover_logo and spec.profile.cover_logo_path:
         logo_md = f"![Logotipo Institucional]({spec.profile.cover_logo_path})\n\n"
     concl_title = spec.profile.conclusion_label
-    pre_resumo_block, post_abstract_block = _render_dynamic_pre_textual("markdown", spec)
+    pre_resumo_block, post_abstract_block = ("", "") if compact else _render_dynamic_pre_textual("markdown", spec)
+    advisor_md = f"\nProfessor(a): {advisor}" if (compact and spec.profile.advisor) else ("" if compact else f"\nOrientador(a): {advisor}")
+
+    if compact:
+        pre_textual_after_cover = ""
+        toc_and_body = f"""# Sumário {{.unnumbered}}
+
+1. Introdução
+2. Desenvolvimento
+3. {concl_title}
+
+# 1 Introdução
+
+Contextualização do tema e escopo do trabalho. Segundo [@silva2023], a clareza estrutural favorece a comunicação acadêmica.
+
+# 2 Desenvolvimento
+
+Apresentação da fundamentação, procedimentos técnicos e análise dos resultados obtidos no trabalho.
+
+# 3 {concl_title}
+
+Síntese dos principais resultados e considerações finais sobre a atividade desenvolvida."""
+    else:
+        obj_ids = ", ".join(o.id for o in spec.specific_objectives)
+        obj_kws = ", ".join(k for o in spec.specific_objectives for k in o.keywords[:2])
+        pre_textual_after_cover = f"""{pre_resumo_block}
+# Resumo {{.unnumbered}}
+
+{spec.general_objective} Metodologia: {spec.methodology_summary}
+
+**Palavras-chave:** ABNT; pesquisa científica; especificação.
+
+# Abstract {{.unnumbered}}
+
+This academic work addresses the proposed research problem with a spec-driven methodology.
+
+**Keywords:** ABNT; scientific research; specification.
+{post_abstract_block}"""
+        toc_and_body = f"""# Sumário {{.unnumbered}}
+
+1. Introdução
+2. Fundamentação Teórica
+3. Metodologia
+4. Resultados e Discussão
+5. {concl_title}
+
+# 1 Introdução
+
+{spec.research_problem} Objetivo geral: {spec.general_objective} Segundo [@silva2023], a padronização assegura rastreabilidade científica.
+
+# 2 Fundamentação Teórica
+
+Desenvolvimento conceitual dos objetivos ({obj_ids}) com base na literatura [@silva2023].
+
+# 3 Metodologia
+
+{spec.methodology_summary}
+
+# 4 Resultados e Discussão
+
+Análise dos resultados obtidos frente aos conceitos-chave ({obj_kws}).
+
+# 5 {concl_title}
+
+Síntese final respondendo aos objetivos específicos ({obj_kws})."""
 
     return f"""---
 title: "{spec.title}"
@@ -885,48 +1039,9 @@ bibliography: referencias.bib
 **{year}**
 
 <!-- FOLHA DE ROSTO -->
-{preamble}
-Orientador(a): {advisor}
-{pre_resumo_block}
-# Resumo {{.unnumbered}}
-
-{spec.general_objective} Metodologia: {spec.methodology_summary}
-
-**Palavras-chave:** ABNT; pesquisa científica; especificação.
-
-# Abstract {{.unnumbered}}
-
-This academic work addresses the proposed research problem with a spec-driven methodology.
-
-**Keywords:** ABNT; scientific research; specification.
-{post_abstract_block}
-# Sumário {{.unnumbered}}
-
-1. Introdução
-2. Fundamentação Teórica
-3. Metodologia
-4. Resultados e Discussão
-5. {concl_title}
-
-# 1 Introdução
-
-{spec.research_problem} Objetivo geral: {spec.general_objective} Segundo [@silva2023], a padronização assegura rastreabilidade científica.
-
-# 2 Fundamentação Teórica
-
-Desenvolvimento conceitual dos objetivos ({', '.join(o.id for o in spec.specific_objectives)}) com base na literatura [@silva2023].
-
-# 3 Metodologia
-
-{spec.methodology_summary}
-
-# 4 Resultados e Discussão
-
-Análise dos resultados obtidos frente aos conceitos-chave ({', '.join(k for o in spec.specific_objectives for k in o.keywords[:2])}).
-
-# 5 {concl_title}
-
-Síntese final respondendo aos objetivos específicos ({', '.join(k for o in spec.specific_objectives for k in o.keywords[:2])}).
+{preamble}{advisor_md}
+{pre_textual_after_cover}
+{toc_and_body}
 
 # Referências {{.unnumbered}}
 """
@@ -936,7 +1051,7 @@ def scaffold_project(
     project_path: str | Path,
     title: str,
     author: str,
-    document_type: Literal["tcc", "dissertacao", "tese", "artigo"] = "tcc",
+    document_type: Literal["tcc", "dissertacao", "tese", "artigo", "trabalho"] = "tcc",
     format: Literal["typst", "latex", "markdown"] = "typst",
     institution: str | None = None,
     course: str | None = None,
@@ -974,25 +1089,31 @@ def scaffold_project(
     for sd in subdirs:
         (target_dir / sd).mkdir(parents=True, exist_ok=True)
 
-    eff_problem = research_problem or f"Qual a contribuição acadêmica e empírica do estudo sobre {title}?"
-    eff_general = general_objective or f"Analisar e desenvolver uma investigação sistemática sobre {title}."
-    eff_methodology = methodology_summary or (
-        "Pesquisa exploratória e descritiva com revisão bibliográfica sistematizada e análise documental."
-    )
-    eff_objectives = specific_objectives or [
-        {
-            "id": "OBJ-01",
-            "description": "Mapear o referencial teórico e as normas técnicas aplicáveis ao tema.",
-            "keywords": ["referencial", "normas", "padronização"],
-            "target_section": "Fundamentação Teórica",
-        },
-        {
-            "id": "OBJ-02",
-            "description": "Avaliar os resultados obtidos frente ao problema de pesquisa proposto.",
-            "keywords": ["resultados", "avaliação", "especificação"],
-            "target_section": "Resultados e Discussão",
-        },
-    ]
+    if document_type == "trabalho":
+        eff_problem = research_problem or ""
+        eff_general = general_objective or ""
+        eff_methodology = methodology_summary or ""
+        eff_objectives = specific_objectives or []
+    else:
+        eff_problem = research_problem or f"Qual a contribuição acadêmica e empírica do estudo sobre {title}?"
+        eff_general = general_objective or f"Analisar e desenvolver uma investigação sistemática sobre {title}."
+        eff_methodology = methodology_summary or (
+            "Pesquisa exploratória e descritiva com revisão bibliográfica sistematizada e análise documental."
+        )
+        eff_objectives = specific_objectives or [
+            {
+                "id": "OBJ-01",
+                "description": "Mapear o referencial teórico e as normas técnicas aplicáveis ao tema.",
+                "keywords": ["referencial", "normas", "padronização"],
+                "target_section": "Fundamentação Teórica",
+            },
+            {
+                "id": "OBJ-02",
+                "description": "Avaliar os resultados obtidos frente ao problema de pesquisa proposto.",
+                "keywords": ["resultados", "avaliação", "especificação"],
+                "target_section": "Resultados e Discussão",
+            },
+        ]
 
     spec_res = init_project_spec(
         project_path=target_dir,
@@ -1035,8 +1156,9 @@ def scaffold_project(
     main_file.write_text(main_content, encoding="utf-8")
 
     intro_chapter = target_dir / "capitulos" / f"01-introducao{ext}"
+    intro_body = eff_problem or f"Contextualização inicial do trabalho '{title}'."
     intro_chapter.write_text(
-        f"% Capítulo 1 - Introdução ({title})\n{eff_problem}\n",
+        f"// Capítulo 1 - Introdução ({title})\n{intro_body}\n" if format == "typst" else f"% Capítulo 1 - Introdução ({title})\n{intro_body}\n",
         encoding="utf-8",
     )
 

@@ -66,6 +66,12 @@ NORMATIVE_RULES: dict[str, dict[str, str]] = {
         "title": "Equações e fórmulas destacadas, centralizadas, numeradas à direita e definição de variáveis sem recuo",
         "severity": "warning",
     },
+    "NBR14724-R05": {
+        "standard": "ABNT NBR 14724:2011",
+        "clause": "Seção 4.2 (Trabalhos Acadêmicos Enxutos)",
+        "title": "Estrutura enxuta de trabalho acadêmico (Capa, Folha de Rosto, Sumário, Introdução, Desenvolvimento, Conclusão e Referências)",
+        "severity": "error",
+    },
     "NBR6022-R01": {
         "standard": "ABNT NBR 6022:2018",
         "clause": "Seção 5",
